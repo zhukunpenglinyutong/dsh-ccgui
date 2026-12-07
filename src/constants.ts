@@ -49,6 +49,65 @@ export function compactDescription(description: string | undefined): string | un
 /** Model id meaning whatever the CLI itself is set to. */
 export const DEFAULT_MODEL_ID = 'default'
 
+/** Client-observed stream timing, separate from DSH model request accounting. */
+export const CLI_TIMING_PATH = '/dsh-ccgui/timing'
+
+export interface CliTokenUsage {
+  readonly total: number
+  readonly output: number
+  readonly uncachedInput: number
+  readonly cacheRead?: number
+  readonly cacheWrite?: number
+  readonly reasoning?: number
+}
+
+/** Even an empty report marks a completed prompt whose counters are unavailable. */
+export interface CliPromptReport {
+  readonly usage?: CliTokenUsage
+  readonly models?: readonly string[]
+}
+
+export interface CliDecodeStats {
+  readonly output: number
+  readonly decodeMs: number
+  readonly modelMs: number
+  readonly ttftMs: number
+  readonly samples: number
+}
+
+export function isMetricCount(value: unknown): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
+}
+
+export function readPromptTokens(value: unknown): CliTokenUsage | undefined {
+  if (typeof value !== 'object' || value === null) return undefined
+  const { total, output, uncachedInput, cacheRead, cacheWrite, reasoning } = value as Record<string, unknown>
+  if (!isMetricCount(total) || !isMetricCount(output) || !isMetricCount(uncachedInput)) return undefined
+  if (cacheRead !== undefined && !isMetricCount(cacheRead)) return undefined
+  if (cacheWrite !== undefined && !isMetricCount(cacheWrite)) return undefined
+  if (reasoning !== undefined && (!isMetricCount(reasoning) || reasoning > output)) return undefined
+  const input = uncachedInput + (cacheRead ?? 0) + (cacheWrite ?? 0)
+  if (total !== input + output) return undefined
+  // These counters go into a stream chunk, which DSH must be able to persist losslessly.
+  return {
+    total,
+    output,
+    uncachedInput,
+    ...(cacheRead === undefined ? {} : { cacheRead }),
+    ...(cacheWrite === undefined ? {} : { cacheWrite }),
+    ...(reasoning === undefined ? {} : { reasoning }),
+  }
+}
+
+export function readCliDecodeStats(value: unknown): CliDecodeStats | undefined {
+  if (typeof value !== 'object' || value === null) return undefined
+  const { output, decodeMs, modelMs, ttftMs, samples } = value as Record<string, unknown>
+  if (!isMetricCount(output) || !isMetricCount(decodeMs) || !isMetricCount(modelMs)) return undefined
+  if (!isMetricCount(ttftMs) || !isMetricCount(samples) || decodeMs === 0 || samples === 0) return undefined
+  if (modelMs !== decodeMs + ttftMs) return undefined
+  return { output, decodeMs, modelMs, ttftMs, samples }
+}
+
 /** Path prefix of the 变更 panel's git routes; the browser posts to `<prefix>/<operation>`. */
 export const GIT_ROUTE_PREFIX = '/dsh-ccgui/git'
 

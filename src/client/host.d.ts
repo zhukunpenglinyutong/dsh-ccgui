@@ -68,6 +68,8 @@ declare module '@deepseek-ai/dsh-client-ui-primitives' {
   export const IconTrashOutlineRegular: Icon
   export const IconChevronDownOutlineRegular: Icon
   export const IconChevronUpOutlineRegular: Icon
+  export const IconDatabaseOutlineRegular: Icon
+  export const IconGaugeOutlineRegular: Icon
   export const IconDataOutlineRegular: Icon
   export const IconWarningOutlineRegular: Icon
   export const IconSlidersTwoOutlineRegular: Icon

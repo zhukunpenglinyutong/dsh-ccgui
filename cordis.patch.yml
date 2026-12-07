@@ -18,6 +18,7 @@
             name: Codex CLI
             command: npx
             args: [-y, '@agentclientprotocol/codex-acp@2.5.0']
+            promptUsage: true
           - id: pi
             name: PI CLI
             command: npx
@@ -30,6 +31,8 @@
             name: OpenCode
             command: opencode
             args: [acp]
+            promptUsage: true
+            nativeTiming: opencode
           - id: codebuddy
             name: CodeBuddy CLI
             command: codebuddy

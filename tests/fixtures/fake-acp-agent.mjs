@@ -195,6 +195,11 @@ function runPrompt(sessionId, text) {
     say(sessionId, `mode=${currentMode}`)
     return 'end_turn'
   }
+  if (text.trim() === 'METER TOOL') {
+    readTool(sessionId)
+    say(sessionId, 'measured reply')
+    return 'end_turn'
+  }
   const [command, argument] = text.trim().split(/\s+/)
   switch (command) {
     case 'WRITE':
@@ -261,7 +266,8 @@ async function handleRequest({ id, method, params }) {
               },
             }
           : {}
-      return respond(id, { stopReason, usage: TURN_USAGE, ...meta })
+      const usage = text.trim() === 'METER UNKNOWN' ? undefined : TURN_USAGE
+      return respond(id, { stopReason, usage, ...meta })
     }
     default:
       return send({ id, error: { code: -32601, message: `unknown method ${method}` } })

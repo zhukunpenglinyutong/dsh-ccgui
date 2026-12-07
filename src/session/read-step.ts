@@ -27,7 +27,7 @@ export interface StepSource {
   readonly failure: () => LlmError | undefined
   /** @returns the call to hand to the harness, marked as handed off; undefined if it is gone. */
   readonly handOff: (acpId: string) => ToolRecord | undefined
-  readonly replay: () => ReplayFields
+  readonly replay: (completed?: boolean) => ReplayFields
   /** Set when this step runs in a PTC session. */
   readonly ptc?: PtcWrap
 }
@@ -80,10 +80,8 @@ function applyEvent(source: StepSource, blocks: BlockState, event: SessionEvent,
 /**
  * Queued steering runs as the next CLI turn inside the same harness turn.
  *
- * The turn's usage is deliberately not reported. ACP gives one cumulative figure per CLI
- * turn, while the harness reads each step's usage as a single model request: speed would
- * divide the whole turn's output by the last step's time, and context occupancy would add
- * up every request's prompt. Showing nothing beats showing wrong numbers.
+ * ACP prompt accounting belongs to the reply's replay metadata. The host's usage field
+ * still describes a single model request and would inflate context and throughput.
  */
 function applyTurnEnd(
   source: StepSource,
@@ -97,5 +95,6 @@ function applyTurnEnd(
     text: detail,
     diagnostics: turnDiagnostics(end.meta, end.stderr),
   }
-  return turnEndStep(blocks, outcome, source.label, source.replay())
+  const completed = end.stopReason === 'end_turn' || end.stopReason === 'max_tokens'
+  return turnEndStep(blocks, outcome, source.label, source.replay(completed))
 }

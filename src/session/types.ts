@@ -30,6 +30,8 @@ export interface CliSessionOptions {
   readonly toolSettleMs?: number
   /** What this CLI reported about its models when asked ahead of any session. */
   readonly knownModels?: () => CliModelList | undefined
+  /** Set only for adapters that report usage for this ACP prompt, rather than their whole session. */
+  readonly promptUsage?: boolean
   /**
    * A native mode the user picked before this session existed. Sent with the first step,
    * since there is no CLI session to change before then.

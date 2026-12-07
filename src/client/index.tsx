@@ -28,6 +28,8 @@ import { CliModeSeat } from './mode-seat.tsx'
 import { CliModelMenu } from './model-menu.tsx'
 import { MODEL_MENU_STYLES } from './model-menu-styles.ts'
 import { modeApiFor } from './mode-api.ts'
+import { registerMeterSeats } from './meter-seats.tsx'
+import type { MeterBinding } from './meter-seats.tsx'
 import {
   SESSION_STATUS_SLOT,
   SESSION_STATUS_STYLES,
@@ -93,7 +95,7 @@ interface ClientContext {
     }
   }
   sessions: {
-    binding(sessionId: string): { session: Store<{ blank?: boolean; removed?: boolean }> } | undefined
+    binding(sessionId: string): MeterBinding | undefined
     list: SessionList
     subagentAddress(sessionId: string): unknown
   }
@@ -410,4 +412,5 @@ export function apply(ctx: ClientContext): void {
   registerSettingsPage(ctx, settings, cliPrefs)
   registerSwitchableFeatures(ctx, settings)
   registerAddToChat(ctx)
+  registerMeterSeats(ctx)
 }

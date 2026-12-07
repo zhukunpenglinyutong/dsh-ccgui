@@ -433,6 +433,25 @@ await scenario('PTC: a CLI turn runs in a PTC session', async () => {
   await shot('ptc-session')
 })
 
+await scenario('reply usage: include a tool step and omit a reply with missing counters', async () => {
+  await newCliSession(FAKE)
+  await send('METER TOOL')
+  await idle('METER TOOL')
+  const tail = page.locator('[data-turn-tail]')
+  const shown = tail.getByRole('button', { name: '用量 1.2K tok' })
+  await until(() => shown.isVisible(), 'the completed prompt usage')
+  await shown.click()
+  const details = page.getByRole('dialog', { name: '本轮用量' })
+  if (!(await details.getByText('1,000 tok').isVisible())) throw new Error('The prompt should include cached input')
+  await page.keyboard.press('Escape')
+  await send('METER UNKNOWN')
+  await idle('METER TOOL', 2)
+  if ((await tail.locator('.dsh-ccgui-meter--turn').count()) !== 1)
+    throw new Error('Do not reuse another prompt’s counters')
+  if ((await page.locator('[data-composer-stat="usage"]:visible').count()) !== 0)
+    throw new Error('Do not show a session token total')
+})
+
 await scenario('marks: the switcher, its menu and the session list say which CLI is which', async () => {
   await newCliSession(FAKE)
   if ((await cliSwitcher().locator('[data-cli-mark]').count()) !== 1) throw new Error('no mark on the switcher')

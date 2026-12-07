@@ -143,6 +143,8 @@ describe('apply', () => {
       ['dsh-ccgui.session-status-mark', 'sidebar.session.row.trailing', undefined],
       ['dsh-ccgui.settings', 'settings.section', 50],
       ['dsh-ccgui.settings', 'settings.section.icon', undefined],
+      ['dsh-ccgui.timing', 'conversation.composer.dock', undefined],
+      ['dsh-ccgui.reply-usage', 'conversation.chat.assistant-actions', undefined],
     ])
   })
 

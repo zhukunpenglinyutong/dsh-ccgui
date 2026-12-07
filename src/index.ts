@@ -37,6 +37,10 @@ import { CliAskPolicy } from './session/approval-policy.ts'
 import { CliSessionRegistry } from './session-registry.ts'
 import type { CliAgentConfig, SessionStart } from './session-registry.ts'
 import { openStdioTransport } from './stdio-transport.ts'
+import type { CliDecodeStats } from './constants.ts'
+import { readNativeSession } from './request-input.ts'
+import { readOpenCodeTiming } from './session/opencode-timing.ts'
+import { registerTimingRoute } from './timing-route.ts'
 import { startOnWindows } from './windows-command.ts'
 import { LoginPath, diskDirs, runShell } from './login-path.ts'
 import type { AcpTransport, TransportHandlers } from './transport.ts'
@@ -110,6 +114,8 @@ export default class CliBridge extends Service {
           command: z.string().required(),
           args: z.array(z.string()).default([]),
           env: z.dict(z.string()).default({}),
+          promptUsage: z.boolean(),
+          nativeTiming: z.const('opencode'),
         }),
       )
       .default([]),
@@ -195,6 +201,12 @@ export default class CliBridge extends Service {
    */
   private serveWebRoutes(): void {
     this.ctx.inject(['webServer', 'connection'], (child) => {
+      if (this.config.agents.some((agent) => agent.nativeTiming === 'opencode')) {
+        child.effect(
+          () => registerTimingRoute(child.webServer, child.connection, (id, provider) => this.readTiming(id, provider)),
+          'ccgui: timing route',
+        )
+      }
       const handler = gitHandler(
         (spec) => child.subprocess.spawn(spec),
         child.connection,
@@ -215,6 +227,26 @@ export default class CliBridge extends Service {
         'ccgui: mode route',
       )
     })
+  }
+
+  private async readTiming(sessionId: string, provider: string): Promise<CliDecodeStats | undefined> {
+    const agent = this.registry.configFor(provider)
+    if (agent?.nativeTiming !== 'opencode') return undefined
+    const live = this.registry.attachedSession(sessionId, provider)
+    const nativeId =
+      live === undefined
+        ? readNativeSession(
+            this.ctx
+              .get('sessions')
+              ?.get(sessionId as SessionId)
+              ?.deriveMessages() ?? [],
+            sessionId,
+            provider,
+          )
+        : live.nativeSessionId
+    if (nativeId === undefined) return undefined
+    const dataHome = agent.env.XDG_DATA_HOME || process.env.XDG_DATA_HOME || join(homedir(), '.local', 'share')
+    return readOpenCodeTiming(dataHome, nativeId)
   }
 
   /**
@@ -429,6 +461,7 @@ export default class CliBridge extends Service {
       onEfforts: (model, effort) => this.catalog.learnEfforts(provider, model, effort),
       onModes: (modes) => this.catalog.learnModes(provider, modes),
       readImage: (ref, signal) => this.readImage(ref, signal),
+      promptUsage: agent.promptUsage,
       onError: (error) => this.ctx.logger.warn(`ccgui: ${agent.name}: ${String(error)}`),
       openTransport: (handlers) => this.openTransport(agent, cwd, handlers),
     })

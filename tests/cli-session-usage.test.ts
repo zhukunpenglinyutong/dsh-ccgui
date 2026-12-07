@@ -2,9 +2,11 @@ import type { StreamChunk } from '@deepseek-ai/dsh-llm'
 import { describe, expect, it } from 'vitest'
 import {
   collect,
+  finishOf,
   gate,
   never,
   setup,
+  setupWith,
   text,
   toolCall,
   toolCallOf,
@@ -31,9 +33,9 @@ describe('CliSession token usage', () => {
     expect(chunks.at(-1)).toEqual(expect.objectContaining({ type: 'finish' }))
   })
 
-  it('does not forward usage after a tool call step either', async () => {
+  it('puts complete counters on the reply after a tool step, outside the host meter', async () => {
     const released = gate()
-    const { session } = setup(async (t) => {
+    const { session } = setupWith({ promptUsage: true }, async (t) => {
       t.update(toolCall('a', { status: 'in_progress' }))
       await released.wait
       t.update(toolUpdate('a', { status: 'completed' }))
@@ -45,6 +47,13 @@ describe('CliSession token usage', () => {
     await session.waitForTool(toolCallOf(first).id, never)
     const second = await collect(session.stream({ messages: [...messages, toolResult()] }))
     expect(usageOf([...first, ...second])).toEqual([])
-    expect(second.at(-1)).toEqual(expect.objectContaining({ type: 'finish' }))
+    expect(finishOf(first)?.replayState?.response).not.toHaveProperty('cliPromptUsage')
+    const finished = finishOf(second)
+    expect(finished?.replayState?.response).toMatchObject({
+      cliPromptUsage: { usage: { total: 3, uncachedInput: 1, output: 2 } },
+    })
+    // DSH refuses persisted chunks that change when round-tripped through JSON.
+    const fromWire: unknown = JSON.parse(JSON.stringify(finished))
+    expect(finished).toStrictEqual(fromWire)
   })
 })

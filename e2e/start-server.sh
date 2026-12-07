@@ -83,6 +83,7 @@ cat > "$E2E_ROOT/e2e.patch.yml" <<YAML
         name: Fake CLI
         command: node
         args: ['$PLUGIN_DIR/tests/fixtures/fake-acp-agent.mjs']
+        promptUsage: true
       - id: missing
         name: Missing CLI
         command: dsh-ccgui-no-such-command

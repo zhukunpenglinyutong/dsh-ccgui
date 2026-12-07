@@ -33,6 +33,7 @@ import type { ConfigOptions } from './session/model-state.ts'
 import { errorMessage } from './session/outcomes.ts'
 import type { ReplayFields } from './session/outcomes.ts'
 import { CANCELLED, PermissionQueue } from './session/permission-queue.ts'
+import { PromptUsage } from './session/prompt-usage.ts'
 import type { PtcWrap } from './session/ptc-call.ts'
 import { readStep } from './session/read-step.ts'
 import { startHint } from './session/start-hint.ts'
@@ -57,6 +58,7 @@ export class CliSession {
   private readonly startTimeoutMs: number
   private readonly tools: ToolMirror
   private readonly permissions = new PermissionQueue()
+  private readonly promptUsage: PromptUsage | undefined
   private readonly model: ModelState
   private readonly effort: EffortState
   private readonly mode: ModeState
@@ -77,6 +79,7 @@ export class CliSession {
   private heldEfforts: ReadonlyMap<string, CliEffortList | undefined> = new Map()
 
   constructor(private readonly options: CliSessionOptions) {
+    this.promptUsage = options.promptUsage === true ? new PromptUsage() : undefined
     this.label = options.label
     this.startTimeoutMs = options.startTimeoutMs ?? DEFAULT_START_TIMEOUT_MS
     this.seen = options.sentMessageIds ?? new Set()
@@ -106,6 +109,9 @@ export class CliSession {
         this.seen = new Set([...this.seen, ...prompt.ids])
       },
       onEnd: (event, wasCancelling) => {
+        if (!wasCancelling && event.type === 'turn-end') {
+          this.promptUsage?.observe(event.stopReason === 'cancelled' ? undefined : event.usage, this.model.current)
+        }
         this.tools.failOpen()
         this.permissions.cancelAll()
         this.releaseEfforts()
@@ -121,6 +127,10 @@ export class CliSession {
   /** Whether this session can no longer run turns. */
   get dead(): boolean {
     return this.failure !== undefined
+  }
+
+  get nativeSessionId(): string | undefined {
+    return this.acpSessionId
   }
 
   /**
@@ -219,6 +229,7 @@ export class CliSession {
    * is driven by the end of the harness turn. It does nothing on an idle session.
    */
   abandonTurn(): void {
+    this.promptUsage?.reset()
     this.events.clear()
     this.turns.clearPending()
     this.permissions.cancelAll()
@@ -467,10 +478,16 @@ export class CliSession {
     return this.turns.busy || this.events.size > 0
   }
 
-  private replayFields(): ReplayFields {
+  private replayFields(completed = false): ReplayFields {
     return this.acpSessionId === undefined
       ? {}
-      : { replayState: nativeReplayState(this.acpSessionId, this.options.dshSessionId) }
+      : {
+          replayState: nativeReplayState(
+            this.acpSessionId,
+            this.options.dshSessionId,
+            completed ? this.promptUsage?.finish() : undefined,
+          ),
+        }
   }
 
   private readStep(signal: AbortSignal | undefined, ptc: PtcWrap | undefined): AsyncGenerator<StreamChunk> {
@@ -486,7 +503,7 @@ export class CliSession {
           if (record !== undefined) this.tools.handOff(acpId)
           return record
         },
-        replay: () => this.replayFields(),
+        replay: (completed) => this.replayFields(completed),
         ...(ptc === undefined ? {} : { ptc }),
       },
       signal,

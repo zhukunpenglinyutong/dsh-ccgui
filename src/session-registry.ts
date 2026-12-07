@@ -27,6 +27,10 @@ export interface CliAgentConfig {
   args: string[]
   /** Added to the scrubbed environment; the place for this CLI's own credentials. */
   env: Record<string, string>
+  /** Opt in when ACP usage describes the current prompt. */
+  promptUsage?: boolean
+  /** Optional reader for timing measured by the native client. */
+  nativeTiming?: 'opencode'
 }
 
 /** What a new CLI session inherits from the one it replaces. */
@@ -169,6 +173,12 @@ export class CliSessionRegistry {
    */
   currentTurnMessageIds(sessionId: string): ReadonlySet<string> {
     return this.turnMessages.get(sessionId) ?? NO_MESSAGES
+  }
+
+  /** Read the session the bridge already owns without starting another CLI. */
+  attachedSession(sessionId: string, provider: string): CliSession | undefined {
+    const live = this.sessions.get(sessionId)
+    return live?.provider === provider ? live.session : undefined
   }
 
   /**

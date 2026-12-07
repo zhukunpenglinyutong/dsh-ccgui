@@ -5,6 +5,7 @@
  */
 
 import type { ReplayEnvelope, RequestMessage } from '@deepseek-ai/dsh-llm'
+import type { CliPromptReport } from './constants.ts'
 import type { ImageRef, InputBlock } from './prompt-images.ts'
 
 /** User input the CLI has not received yet. */
@@ -102,8 +103,12 @@ export function unseenUserInput(
  * @param dshSessionId - the harness session that owns it.
  * @returns the envelope carried by `finish` and stored on the assistant message.
  */
-export function nativeReplayState(acpSessionId: string, dshSessionId: string): ReplayEnvelope {
-  return { response: { acpSessionId, dshSessionId } }
+export function nativeReplayState(
+  acpSessionId: string,
+  dshSessionId: string,
+  cliPromptUsage?: CliPromptReport,
+): ReplayEnvelope {
+  return { response: { acpSessionId, dshSessionId, ...(cliPromptUsage === undefined ? {} : { cliPromptUsage }) } }
 }
 
 function parseReplayResponse(replayState: unknown): { acpSessionId: string; dshSessionId: string } | undefined {
@@ -127,7 +132,7 @@ function parseReplayResponse(replayState: unknown): { acpSessionId: string; dshS
  * @returns the CLI session id, or undefined when there is none to reuse.
  */
 export function readNativeSession(
-  messages: readonly RequestMessage[],
+  messages: readonly { readonly role: string; readonly source?: unknown }[],
   dshSessionId: string,
   provider: string,
 ): string | undefined {

@@ -55,6 +55,11 @@ export class ModelState {
     this.onOptions?.(options, isNewSession)
   }
 
+  /** The native model, including the CLI's resolved default. */
+  get current(): string | undefined {
+    return this.active
+  }
+
   /** The CLI reported a change of its own. */
   observe(options: ConfigOptions): void {
     this.active = readModelList(options)?.current ?? this.active
