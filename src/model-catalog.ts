@@ -12,9 +12,12 @@ import { DEFAULT_MODEL_ID } from './constants.ts'
 import { learnEfforts, reasoningFor } from './model-efforts.ts'
 import { olderVersions } from './model-versions.ts'
 import type { CliEffortList, CliModeList, CliModelList, CliModelOption } from './model-options.ts'
+import { npxManifestHint } from './session/start-hint.ts'
 
 /** What the catalog needs from the bridge. */
 export interface ModelCatalogDeps {
+  /** A probe interrupted by plugin shutdown has no result to publish. */
+  readonly signal?: AbortSignal
   labelFor(provider: string): string | undefined
   probe(provider: string): Promise<CliModelList | undefined>
   /** The list for this route changed; the harness then refreshes its menus. */
@@ -23,6 +26,12 @@ export interface ModelCatalogDeps {
   /** Keep every known list for the next run. */
   save(lists: ReadonlyMap<string, CliModelList>): Promise<void>
 }
+
+type ProbeState = 'pending' | 'listed' | { readonly hint: string }
+
+const EMPTY_HINT = 'CLI 已连接，但没有报告可选模型。可以继续使用默认项。检查适配器版本后，在新会话中重新选择此 CLI。'
+const FAILED_HINT = '读取模型列表失败。请查看 DSH 运行日志，处理后在新会话中重新选择此 CLI。'
+const NO_MODEL_OPTION = 'session/new 未返回可用的模型 configOptions'
 
 /**
  * The menu keeps a CLI's compact usage-cost label as small print beside the name, so names
@@ -84,9 +93,7 @@ function selectableOptions(list: CliModelList): readonly CliModelOption[] {
 /** Remembers each CLI's models, seeded from the lists an earlier run saved. */
 export class CliModelCatalog {
   private lists: ReadonlyMap<string, CliModelList> = new Map()
-  private asked: ReadonlySet<string> = new Set()
-  /** Routes this run has a CLI's own answer for, as opposed to a restored list. */
-  private answered: ReadonlySet<string> = new Set()
+  private probes: ReadonlyMap<string, ProbeState> = new Map()
 
   constructor(private readonly deps: ModelCatalogDeps) {}
 
@@ -99,7 +106,10 @@ export class CliModelCatalog {
   listModels(provider: string): readonly LlmModelInfo[] {
     const list = this.lists.get(provider)
     if (list === undefined) {
-      return [{ provider, id: DEFAULT_MODEL_ID, name: this.deps.labelFor(provider) ?? provider }]
+      const state = this.probes.get(provider)
+      const description = typeof state === 'object' ? state.hint : undefined
+      const name = this.deps.labelFor(provider) ?? provider
+      return [{ provider, id: DEFAULT_MODEL_ID, name, ...(description === undefined ? {} : { description }) }]
     }
     return [
       { provider, id: DEFAULT_MODEL_ID, name: this.defaultName(list) },
@@ -134,7 +144,7 @@ export class CliModelCatalog {
     if (learned === list) return
     this.lists = new Map([...this.lists, [provider, learned]])
     this.persist()
-    this.deps.onUpdated(provider)
+    this.notifyUpdated(provider)
   }
 
   /**
@@ -181,7 +191,7 @@ export class CliModelCatalog {
     if (list === undefined || JSON.stringify(list.modes) === JSON.stringify(modes)) return
     this.lists = new Map([...this.lists, [provider, { ...list, modes }]])
     this.persist()
-    this.deps.onUpdated(provider)
+    this.notifyUpdated(provider)
   }
 
   /**
@@ -190,21 +200,13 @@ export class CliModelCatalog {
    * @param provider - a CLI route someone has chosen.
    */
   ensureListed(provider: string): void {
-    if (this.asked.has(provider)) return
-    this.asked = new Set([...this.asked, provider])
-    this.deps
-      .probe(provider)
-      .then((answer) => {
-        if (answer === undefined) return
-        this.lists = new Map([...this.lists, [provider, this.withLearned(provider, answer)]])
-        this.answered = new Set([...this.answered, provider])
-        this.persist()
-        this.deps.onUpdated(provider)
-      })
-      .catch((error: unknown) => {
-        if (!this.answered.has(provider)) this.asked = new Set([...this.asked].filter((asked) => asked !== provider))
-        this.deps.warn(`ccgui: could not list models for ${provider}: ${String(error)}`)
-      })
+    const previous = this.probes.get(provider)
+    if (previous === 'listed' || previous === 'pending') return
+    this.probes = new Map([...this.probes, [provider, 'pending']])
+    void this.readModels(provider).catch((error: unknown) => {
+      this.deps.warn(`ccgui: could not update the model catalog for ${provider}: ${String(error)}`)
+    })
+    if (previous !== undefined && !this.lists.has(provider)) this.notifyUpdated(provider)
   }
 
   /**
@@ -214,10 +216,39 @@ export class CliModelCatalog {
    */
   restore(saved: ReadonlyMap<string, CliModelList>): void {
     const restored = [...saved].filter(
-      ([provider]) => !this.answered.has(provider) && this.deps.labelFor(provider) !== undefined,
+      ([provider]) => this.probes.get(provider) !== 'listed' && this.deps.labelFor(provider) !== undefined,
     )
     this.lists = new Map([...this.lists, ...restored])
-    for (const [provider] of restored) this.deps.onUpdated(provider)
+    for (const [provider] of restored) this.notifyUpdated(provider)
+  }
+
+  private async readModels(provider: string): Promise<void> {
+    let list: CliModelList | undefined
+    try {
+      list = await this.deps.probe(provider)
+    } catch (error: unknown) {
+      if (!this.deps.signal?.aborted) {
+        const reason = String(error)
+        this.unlisted(provider, npxManifestHint(reason) ?? FAILED_HINT, reason)
+      }
+      return
+    }
+    if (this.deps.signal?.aborted) return
+    if (list === undefined) {
+      this.unlisted(provider, EMPTY_HINT, NO_MODEL_OPTION)
+      return
+    }
+    this.lists = new Map([...this.lists, [provider, this.withLearned(provider, list)]])
+    this.probes = new Map([...this.probes, [provider, 'listed']])
+    this.persist()
+    this.notifyUpdated(provider)
+  }
+
+  private unlisted(provider: string, hint: string, reason: string): void {
+    this.probes = new Map([...this.probes, [provider, { hint }]])
+    this.deps.warn(`ccgui: could not list models for ${provider}: ${reason}`)
+    // A restored list stays usable. Only a placeholder needs the new hint.
+    if (!this.lists.has(provider)) this.notifyUpdated(provider)
   }
 
   /**
@@ -229,6 +260,14 @@ export class CliModelCatalog {
     if (learned === undefined) return answer
     const own = answer.efforts?.[answer.current] ?? null
     return { ...answer, efforts: { ...learned, [answer.current]: own } }
+  }
+
+  private notifyUpdated(provider: string): void {
+    try {
+      this.deps.onUpdated(provider)
+    } catch (error: unknown) {
+      this.deps.warn(`ccgui: could not notify the harness about models for ${provider}: ${String(error)}`)
+    }
   }
 
   private persist(): void {

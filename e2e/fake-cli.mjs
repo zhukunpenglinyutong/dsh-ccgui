@@ -655,6 +655,10 @@ await scenario('settings: the CLI list orders the switcher and hides what is swi
 
 await scenario('not installed: choosing a CLI that is missing explains what is wrong', async () => {
   await newCliSession('Missing CLI')
+  const trigger = page.getByRole('button', { name: '选择模型，当前 Missing CLI' })
+  await trigger.click()
+  await page.getByRole('status').filter({ hasText: '请查看 DSH 运行日志' }).waitFor()
+  await page.keyboard.press('Escape')
   await send('anyone there')
   await until(() => turnEnds('anyone there').length >= 1, 'turn end', 30_000)
   await shot('missing-cli')

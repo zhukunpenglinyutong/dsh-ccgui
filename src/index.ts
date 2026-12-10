@@ -22,7 +22,7 @@ import { CliBridgeAdapter } from './adapter.ts'
 import { CliSession } from './cli-session.ts'
 import type { PermissionAsk } from './cli-session.ts'
 import { createCliTool } from './cli-tool.ts'
-import { CLI_TOOL_NAME, cliRoute, isCliRoute } from './constants.ts'
+import { CLI_TOOL_NAME, cliRoute, DEFAULT_START_TIMEOUT_MS, isCliRoute } from './constants.ts'
 import { ModelCacheFile } from './model-cache.ts'
 import { CliModelCatalog } from './model-catalog.ts'
 import type { CliModeList, CliModelList } from './model-options.ts'
@@ -116,7 +116,7 @@ export default class CliBridge extends Service {
     disposeGraceMs: z.number().min(1).default(3_000),
     disposeEofGraceMs: z.number().min(1).default(6_000),
     cancelGraceMs: z.number().min(1).default(10_000),
-    startTimeoutMs: z.number().min(1).default(120_000),
+    startTimeoutMs: z.number().min(1).default(DEFAULT_START_TIMEOUT_MS),
     reviewProvider: z.string().default(''),
     reviewModel: z.string().default(''),
   })
@@ -155,6 +155,7 @@ export default class CliBridge extends Service {
     })
     const modelCache = new ModelCacheFile(this.homePath(PLUGIN_HOME, MODEL_CACHE_FILE))
     this.catalog = new CliModelCatalog({
+      signal: this.probes.signal,
       labelFor: (provider) => this.registry.labelFor(provider),
       probe: (provider) => this.probeProvider(provider),
       onUpdated: (provider) => {
@@ -391,17 +392,7 @@ export default class CliBridge extends Service {
     const { signal } = this.probes
     const cwd = this.homePath(PLUGIN_HOME, MODEL_PROBE_DIR)
     await mkdir(cwd, { recursive: true })
-    try {
-      return await probeModels(
-        (handlers) => this.openTransport(agent, cwd, handlers),
-        cwd,
-        this.config.startTimeoutMs,
-        signal,
-      )
-    } catch (error: unknown) {
-      if (signal.aborted) return undefined
-      throw error
-    }
+    return probeModels((handlers) => this.openTransport(agent, cwd, handlers), cwd, this.config.startTimeoutMs, signal)
   }
 
   /** Looked up on each read: the attachment service can come and go while the plugin runs. */

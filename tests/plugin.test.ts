@@ -61,7 +61,7 @@ describe('CliBridge.Config', () => {
         disposeGraceMs: 3_000,
         disposeEofGraceMs: 6_000,
         cancelGraceMs: 10_000,
-        startTimeoutMs: 120_000,
+        startTimeoutMs: 180_000,
         reviewProvider: '',
         reviewModel: '',
       },
@@ -277,7 +277,7 @@ describe('CliBridge routing and model listing', () => {
     emitSessionEvent(h, 'dsh-1', { type: 'model/selection', data: { provider: 'cli-broken' } })
     await vi.waitFor(() => expect(warnings(h)).toHaveLength(1), WAIT)
     expect(warnings(h)[0]).toMatch(/^ccgui: could not list models for cli-broken: /)
-    expect(h.modelUpdates).toEqual([])
+    expect(h.modelUpdates).toEqual(['cli-broken'])
   })
 
   it('shows the models a previous run found before probing again', async () => {

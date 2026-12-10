@@ -62,8 +62,8 @@ export interface MenuModels {
   readonly current: MenuRow | undefined
   /** The catalog has not arrived yet, so a missing current model is not yet a missing one. */
   readonly loading: boolean
-  /** Names the CLI whose list is still the stand-in it has before reporting its models. */
-  readonly unlisted: string | undefined
+  /** Status shown beside a stand-in until the CLI reports its own models. */
+  readonly listingHint: string | undefined
   /** The current model's levels; empty when it advertises none. */
   readonly efforts: readonly EffortLevel[]
   readonly effort: EffortLevel | undefined
@@ -143,19 +143,20 @@ function vendorSections(section: MenuSection): readonly MenuSection[] {
   ]
 }
 
-type Listing = Pick<MenuModels, 'label' | 'sections' | 'unlisted'>
+type Listing = Pick<MenuModels, 'label' | 'sections' | 'listingHint'>
 
 function listing(state: DirectoryState): Listing {
   const cli = cliModels(state)
   if (cli !== undefined) {
     const section = toSection({ id: cli.provider, name: cli.name, models: cli.rows }, false)
-    return { label: cli.name, sections: vendorSections(section), unlisted: cli.listed ? undefined : cli.name }
+    const listingHint = cli.listed ? undefined : (cli.rows[0]?.description ?? `还没有读到 ${cli.name} 的模型列表`)
+    return { label: cli.name, sections: vendorSections(section), listingHint }
   }
   const sections = state.groups
     .filter((group) => !group.id.startsWith(CLI_ROUTE_PREFIX))
     .map((group) => toSection(group, true))
     .sort((left, right) => providerRank(left.id) - providerRank(right.id))
-  return { label: MENU_LABEL, sections, unlisted: undefined }
+  return { label: MENU_LABEL, sections, listingHint: undefined }
 }
 
 /**

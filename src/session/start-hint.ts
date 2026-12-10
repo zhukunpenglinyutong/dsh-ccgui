@@ -20,6 +20,21 @@ const REINSTALL_HINT = '它的安装不完整，请按上面的提示重新安�
 const INCOMPLETE_INSTALL =
   /Missing optional dependency|Cannot find module|ERR_MODULE_NOT_FOUND|Could not read package\.json/
 
+/** Match the manifest npm tried to open, rather than another path in a stack trace. */
+const NPX_ROOT_MANIFEST =
+  /(?:npm (?:error|ERR!) path |ENOENT: no such file or directory, open ['"])[^\r\n]*?[\\/]_npx[\\/]([a-f0-9]{16})[\\/]package\.json(?=['"\r\n]|$)/i
+
+/**
+ * @param message - the probe's exit reason, including npm's stderr tail.
+ * @returns a recovery hint naming only the cache entry, safe to include in the model catalog.
+ */
+export function npxManifestHint(message: string): string | undefined {
+  if (!/\bENOENT\b/.test(message)) return undefined
+  const entry = NPX_ROOT_MANIFEST.exec(message)?.[1]
+  if (entry === undefined) return undefined
+  return `npx 缓存缺少 package.json。退出 DSH，在 npm config get cache 显示的目录中移走 _npx/${entry}，再打开 DSH 重新选择此 CLI。`
+}
+
 /**
  * An npx cache entry, `<npm cache>/_npx/<hash>`, as a path or a `file://` URL. A Windows
  * path is taken from its drive letter so that `Program Files` keeps its space.

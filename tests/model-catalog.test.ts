@@ -214,17 +214,83 @@ describe('CliModelCatalog', () => {
     const { catalog, deps } = setup(() => Promise.reject(new Error('not installed')))
     catalog.ensureListed('cli-x')
     await settled()
-    expect(catalog.listModels('cli-x')).toEqual([{ provider: 'cli-x', id: 'default', name: 'X CLI' }])
+    expect(catalog.listModels('cli-x')).toMatchObject([{ provider: 'cli-x', id: 'default', name: 'X CLI' }])
+    expect(catalog.listModels('cli-x')[0]?.description).toContain('DSH 运行日志')
     expect(deps.warn).toHaveBeenCalledWith(expect.stringContaining('not installed'))
-    expect(deps.onUpdated).not.toHaveBeenCalled()
+    expect(deps.onUpdated).toHaveBeenCalledWith('cli-x')
   })
 
-  it('stays usable when a CLI lists nothing', async () => {
+  it('identifies an interrupted npx install in the menu before ACP connects', async () => {
+    const { catalog, deps } = setup()
+    const cache = String.raw`C:\Users\private-user\AppData\Local\npm-cache\_npx\928bb229ebc08fcf`
+    deps.probe.mockRejectedValueOnce(
+      new Error(
+        [
+          '进程退出，退出码 4294963238（即 -4058）。它退出前的输出：npm error code ENOENT',
+          `npm error path ${cache}\\package.json`,
+          'npm error enoent Could not read package.json',
+        ].join('\n'),
+      ),
+    )
+    catalog.ensureListed('cli-x')
+    await settled()
+    const hint = catalog.listModels('cli-x')[0]?.description
+    expect(hint).toContain('_npx/928bb229ebc08fcf')
+    expect(hint).toContain('移走')
+    expect(hint).not.toContain('private-user')
+    expect(deps.save).not.toHaveBeenCalled()
+    catalog.ensureListed('cli-x')
+    await settled()
+    expect(catalog.known('cli-x')).toEqual(LIST)
+  })
+
+  it.each([
+    '进程退出，退出码 4294963238（即 -4058）',
+    'npm error code EACCES\nnpm error path /c/_npx/928bb229ebc08fcf/package.json',
+    'npm error code ENOENT\nnpm error path /c/_npx/928bb229ebc08fcf/node_modules/pkg/package.json',
+  ])('does not infer a missing npx root manifest from %s', async (message) => {
+    const { catalog } = setup(() => Promise.reject(new Error(message)))
+    catalog.ensureListed('cli-x')
+    await settled()
+    expect(catalog.listModels('cli-x')[0]?.description).toContain('DSH 运行日志')
+  })
+
+  it('explains when a connected CLI offers no selectable models', async () => {
     const { catalog, deps } = setup(() => Promise.resolve(undefined))
     catalog.ensureListed('cli-x')
     await settled()
     expect(catalog.listModels('cli-x')).toHaveLength(1)
-    expect(deps.onUpdated).not.toHaveBeenCalled()
+    expect(catalog.listModels('cli-x')[0]?.description).toContain('可选模型')
+    expect(deps.warn).toHaveBeenCalledWith(expect.stringContaining('cli-x'))
+    expect(deps.onUpdated).toHaveBeenCalledWith('cli-x')
+    expect(deps.save).not.toHaveBeenCalled()
+  })
+
+  it('recovers from an empty ACP answer when the CLI is chosen again', async () => {
+    const { catalog, deps } = setup()
+    deps.probe.mockResolvedValueOnce(undefined)
+    catalog.ensureListed('cli-x')
+    await settled()
+    catalog.ensureListed('cli-x')
+    catalog.ensureListed('cli-x')
+    expect(catalog.listModels('cli-x')[0]?.description).toBeUndefined()
+    await settled()
+    expect(deps.probe).toHaveBeenCalledTimes(2)
+    expect(catalog.listModels('cli-x').map((model) => model.name)).toEqual(['Small（默认）', 'Large'])
+  })
+
+  it('still retries if the listener fails while clearing a previous error', async () => {
+    const { catalog, deps } = setup()
+    deps.probe.mockRejectedValueOnce(new Error('offline'))
+    catalog.ensureListed('cli-x')
+    await settled()
+    deps.onUpdated.mockImplementationOnce(() => {
+      throw new Error('refresh failed')
+    })
+    catalog.ensureListed('cli-x')
+    await settled()
+    expect(catalog.known('cli-x')).toEqual(LIST)
+    expect(deps.warn).toHaveBeenCalledWith(expect.stringContaining('refresh failed'))
   })
 
   it('falls back to the route for an unknown CLI', () => {

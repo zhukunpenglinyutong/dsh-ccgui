@@ -412,6 +412,17 @@ describe('CliModelMenu choosing with the mouse', () => {
     await user.click(trigger())
     expect(screen.getByRole('status').textContent).toBe('还没有读到 Fake CLI 的模型列表')
   })
+
+  it('shows the probe result on the placeholder while keeping the default selectable', async () => {
+    const description = 'CLI 已连接，但没有报告可选模型。'
+    const { user } = setup({
+      groups: [{ id: PROVIDER, name: 'Fake CLI', models: [{ id: 'default', name: 'Fake CLI', description }] }],
+      current: { provider: PROVIDER, model: 'default' },
+    })
+    await user.click(trigger())
+    expect(screen.getByRole('status').textContent).toBe(description)
+    expect(rowNames()).toEqual(['Fake CLI'])
+  })
 })
 
 describe('CliModelMenu failed selection', () => {

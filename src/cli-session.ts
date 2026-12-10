@@ -38,6 +38,7 @@ import { readStep } from './session/read-step.ts'
 import { startHint } from './session/start-hint.ts'
 import { ToolMirror } from './session/tool-mirror.ts'
 import { TurnQueue } from './session/turn-queue.ts'
+import { DEFAULT_START_TIMEOUT_MS } from './constants.ts'
 import type { CliSessionOptions, SessionEvent, StreamRequest } from './session/types.ts'
 import type { ToolOutcome } from './tool-record.ts'
 import type { AcpTransport } from './transport.ts'
@@ -46,7 +47,6 @@ export type { AskPermission, PermissionAsk } from './session/drive-tool.ts'
 export type { CliSessionOptions, StreamRequest } from './session/types.ts'
 
 const DEFAULT_CANCEL_GRACE_MS = 10_000
-const DEFAULT_START_TIMEOUT_MS = 120_000
 const DEFAULT_TOOL_SETTLE_MS = 1_000
 const NEVER_ABORTED = new AbortController().signal
 
