@@ -49,6 +49,9 @@ export function compactDescription(description: string | undefined): string | un
 /** Model id meaning whatever the CLI itself is set to. */
 export const DEFAULT_MODEL_ID = 'default'
 
+/** A cold npx install can take over two minutes before the first ACP reply. */
+export const DEFAULT_START_TIMEOUT_MS = 180_000
+
 /** Path prefix of the 变更 panel's git routes; the browser posts to `<prefix>/<operation>`. */
 export const GIT_ROUTE_PREFIX = '/dsh-ccgui/git'
 

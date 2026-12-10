@@ -44,7 +44,7 @@ describe('menuModels on a provider the harness runs', () => {
     expect(models.sections.map((section) => section.name)).toEqual(['DeepSeek 账号', 'DeepSeek', 'Acme'])
     expect(models.sections.every((section) => section.headed)).toBe(true)
     expect(models.label).toBe('模型')
-    expect(models.unlisted).toBeUndefined()
+    expect(models.listingHint).toBeUndefined()
   })
 
   // The account and the API key offer the same model ids.
@@ -156,7 +156,7 @@ describe('menuModels on a CLI', () => {
   it('names the CLI while only its stand-in is listed', () => {
     const waiting = { ...CLAUDE, models: [{ id: 'default', name: 'Claude Code' }] }
     const models = menuModels({ groups: [waiting], current: { provider: 'cli-claude', model: 'default' } })
-    expect(models.unlisted).toBe('Claude Code')
+    expect(models.listingHint).toBe('还没有读到 Claude Code 的模型列表')
   })
 
   // The host passes the catalog's description through to the browser directory. Keep it

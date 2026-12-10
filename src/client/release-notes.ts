@@ -30,6 +30,29 @@ export interface ReleaseNote {
 /** In display order: the first page is the newest release. */
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    version: '1.0.7',
+    date: '2026-12-10',
+    sections: [
+      {
+        heading: '🐛 模型菜单',
+        items: [
+          {
+            title: '模型列表读取失败',
+            text: '菜单会说明 CLI 启动失败或已连接但没有返回可选模型。在新会话重新选择这个 CLI，插件会再次读取列表。',
+          },
+          {
+            title: 'npx 缓存缺少文件',
+            text: '如果 npm 报出 ENOENT 并指向缓存里的 package.json，菜单会标出具体的 _npx/<hash> 目录。退出 DSH 后移走该目录，再打开 DSH 重新选择 CLI。',
+          },
+          {
+            title: '首次启动等待时间',
+            text: '模型探测和会话启动的默认时限由 120 秒提高到 180 秒。已有的 startTimeoutMs 配置继续生效。',
+          },
+        ],
+      },
+    ],
+  },
+  {
     version: '1.0.6',
     date: '2026-11-12',
     sections: [

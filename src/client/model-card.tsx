@@ -212,8 +212,10 @@ export function ModelCard(props: ModelCardProps): ReactElement {
           {emptyLabel(models)}
         </div>
       )}
-      {models.unlisted !== undefined && (
-        <div className={HINT_CLASS} role="status">{`还没有读到 ${models.unlisted} 的模型列表`}</div>
+      {models.listingHint !== undefined && (
+        <div className={HINT_CLASS} role="status">
+          {models.listingHint}
+        </div>
       )}
     </MenuSurface>
   )

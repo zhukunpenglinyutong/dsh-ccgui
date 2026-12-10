@@ -42,10 +42,10 @@
 
 ```sh
 # DSH 桌面版：先 Cmd+Q 完全退出，再用应用内置的 dsh 安装
-"/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh" plugin --profile desktop add dsh-ccgui@1.0.2
+"/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh" plugin --profile desktop add dsh-ccgui
 
 # DSH 命令行版（dsh web）
-dsh plugin --profile web add dsh-ccgui@1.0.2
+dsh plugin --profile web add dsh-ccgui
 ```
 
 卸载把 `add ...` 换成 `remove dsh-ccgui`。
@@ -53,7 +53,7 @@ dsh plugin --profile web add dsh-ccgui@1.0.2
 </details>
 
 > [!TIP]
-> 从源码安装时先 `pnpm install && pnpm run build`，再在「添加插件」里填仓库的本地路径（命令行则把 `dsh-ccgui@1.0.2` 换成仓库路径）；pnpm 的 peerDependencies 警告可以忽略。
+> 从源码安装时先 `pnpm install && pnpm run build`，再在「添加插件」里填仓库的本地路径（命令行则把 `dsh-ccgui` 换成仓库路径）；pnpm 的 peerDependencies 警告可以忽略。
 
 <div align="right"><a href="#readme-top">返回顶部 ↑</a></div>
 
@@ -74,6 +74,8 @@ CLI 和模型各有一个菜单。CLI 会话里的模型菜单列出当前 CLI �
   <source media="(prefers-color-scheme: dark)" srcset="./assets/illustrations/03-model-menu-dark.webp" />
   <img alt="Claude Code 和 Codex CLI 各自的模型菜单截图，第一项是 CLI 自己的默认模型，顶部可以搜索" src="./assets/illustrations/03-model-menu-light.webp" />
 </picture>
+
+如果模型菜单一直只有 CLI 名字，可以把这份指令直接发给能操作终端的本地 AI。[模型列表排查与反馈](./docs/model-list-troubleshooting.md)
 
 <details>
 <summary>细节</summary>
@@ -241,7 +243,7 @@ OpenCode（项目的 `opencode.json`）：
 - 摘要、压缩等带 `purpose` 的辅助模型请求仍被拒绝（自动审查除外），不会被当成用户新输入转发给 CLI：否则会话历史会被当成指令，开启一个真的会执行操作的回合。
 - 自动审查看到的是 CLI 通过 `cli_tool` 镜像上报的调用信息。reviewer 拒绝时，还会拒绝该调用悬着的 ACP 权限请求；若 CLI 是先执行再上报，拒绝无法撤销已经发生的改动。
 - 每次启动 DSH 后第一次用到某个 CLI，会短暂启动它询问模型。临时会话放在 DSH 主目录的 `ccgui/model-probe`；能删的会删掉，OMP 只支持关闭，每次会留下约 4KB 记录。
-- CLI 启动的时间上限是 `startTimeoutMs`，默认 120 秒。Claude Code 的适配器连同依赖约 400MB，实测第一次启动约 100 秒，网速慢时要先调大。
+- CLI 启动的时间上限是 `startTimeoutMs`，默认 180 秒，同时用于模型探测和聊天会话启动。Windows 用户反馈 Codex 适配器首次启动用了 127 秒，使用 v1.0.6 时可将这个配置从默认的 120 秒调至 180000 毫秒。首次下载期间请保持插件启用。
 - CodeBuddy CLI 要先登录或配好 API Key，否则提示 `Authentication required`。
 - Kimi CLI 通过 `npx` 拉取 `@moonshot-ai/kimi-code`，需要 Node.js 22.19 或更高版本；要先在终端运行 `npx @moonshot-ai/kimi-code@2.5.2`（或已安装的 `kimi`），在里面用 `/login` 登录。
 - “默认”后面的模型名按用户级配置询问得到，项目配置（比如 `opencode.json`）指定了别的模型时名字可能对不上，但实际仍按 CLI 的设置走。
