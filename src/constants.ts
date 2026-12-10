@@ -60,3 +60,24 @@ export const GIT_ROUTE_PREFIX = '/dsh-ccgui/git'
  * and sends the chosen id back to that CLI, unchanged.
  */
 export const MODE_ROUTE_PREFIX = '/dsh-ccgui/modes'
+
+export const CONTEXT_ROUTE_PATH = '/dsh-ccgui/context'
+
+export interface CliContextUsage {
+  readonly used: number
+  readonly size: number
+}
+
+export interface CliContextSnapshot {
+  readonly context?: CliContextUsage
+}
+
+function isCount(value: unknown): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
+}
+
+export function readContextUsage(value: unknown): CliContextUsage | undefined {
+  if (typeof value !== 'object' || value === null) return undefined
+  const { used, size } = value as Record<string, unknown>
+  return isCount(used) && isCount(size) && size > 0 ? { used, size } : undefined
+}

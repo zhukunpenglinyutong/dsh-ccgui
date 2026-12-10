@@ -8,6 +8,7 @@ import type { RequestMessage } from '@deepseek-ai/dsh-llm'
 import type { CliEffortList, CliModeList, CliModelList } from '../model-options.ts'
 import type { ReadImage } from '../prompt-images.ts'
 import type { AcpTransport, TransportHandlers } from '../transport.ts'
+import type { ContextCheckpoint } from './context-snapshots.ts'
 import type { PtcWrap } from './ptc-call.ts'
 import type { TurnEnd } from './turn-queue.ts'
 
@@ -16,6 +17,7 @@ export interface CliSessionOptions {
   readonly dshSessionId: string
   /** The provider route of this CLI, which tells its native sessions from another CLI's. */
   readonly provider: string
+  readonly contextCheckpoint?: ContextCheckpoint
   readonly cwd: string
   /** CLI display name used in user-facing messages. */
   readonly label: string

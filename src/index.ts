@@ -33,6 +33,8 @@ import { npxCacheDir, startFromNpxCache } from './npx-cache.ts'
 import { gitHandler, registerGitRoutes } from './git/git-routes.ts'
 import type { GitConnection, GitWebServer } from './git/git-routes.ts'
 import { readPtcWrap } from './session/ptc-call.ts'
+import { ContextSnapshots } from './session/context-snapshots.ts'
+import { registerContextRoute } from './context-route.ts'
 import { CliAskPolicy } from './session/approval-policy.ts'
 import { CliSessionRegistry } from './session-registry.ts'
 import type { CliAgentConfig, SessionStart } from './session-registry.ts'
@@ -66,6 +68,7 @@ declare module '@deepseek-ai/cordis' {
 const PLUGIN_STOPPED_REASON = 'dsh-ccgui 插件已停止或重新加载（例如插件更新后），这条回复没有完成，请重新发送。'
 const PLUGIN_HOME = 'ccgui'
 const MODEL_CACHE_FILE = 'models.json'
+const CONTEXT_DIR = 'context-snapshots'
 const MODEL_PROBE_DIR = 'model-probe'
 
 /** Plugin configuration. */
@@ -123,6 +126,7 @@ export default class CliBridge extends Service {
 
   private readonly registry: CliSessionRegistry
   private readonly catalog: CliModelCatalog
+  private readonly contexts: ContextSnapshots
   /** Ends any model probe still running when this plugin goes away. */
   private readonly probes = new AbortController()
   private readonly askPolicy = new CliAskPolicy((message) => this.ctx.logger.warn(message))
@@ -133,6 +137,7 @@ export default class CliBridge extends Service {
     private readonly config: Config,
   ) {
     super(ctx, 'cliBridge')
+    this.contexts = new ContextSnapshots(this.homePath(PLUGIN_HOME, CONTEXT_DIR), (message) => ctx.logger.warn(message))
     this.loginPath = new LoginPath({
       platform: process.platform,
       env: process.env,
@@ -214,6 +219,16 @@ export default class CliBridge extends Service {
             (message) => child.logger.warn(message),
           ),
         'ccgui: mode route',
+      )
+      child.effect(
+        () =>
+          registerContextRoute(
+            child.webServer,
+            child.connection,
+            (sessionId, provider) =>
+              this.registry.contextFor(sessionId, provider) ?? this.contexts.snapshotFor(sessionId, provider),
+          ),
+        'ccgui: context route',
       )
     })
   }
@@ -410,6 +425,7 @@ export default class CliBridge extends Service {
       provider,
       cwd,
       label: agent.name,
+      contextCheckpoint: this.contexts.forSession(sessionId, provider),
       sentMessageIds: start.sentMessageIds,
       after: start.after,
       cancelGraceMs: this.config.cancelGraceMs,

@@ -174,6 +174,11 @@ const QUOTA_MESSAGE =
   '当前您在Hy4模型的免费使用量已超出频率限制，可在2026-11-12 12:21:09重置后使用。您可消耗积分继续使用该模型或切换至其他模型。'
 
 function runPrompt(sessionId, text) {
+  if (text.trim() === 'REPORT CONTEXT') {
+    update(sessionId, { sessionUpdate: 'usage_update', used: 75_520, size: 128_000 })
+    say(sessionId, 'Context reported.')
+    return 'end_turn'
+  }
   if (text.trim() === 'WHICH MODEL') {
     say(sessionId, `model=${currentModel}`)
     return 'end_turn'

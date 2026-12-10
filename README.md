@@ -137,6 +137,8 @@ worktree 收在所属项目下面的「Worktrees · N」分组里，展开后每
 
 会话列表里每个会话前是它所用 CLI 的图标，回合进行中旁边多一个呼吸的蓝点。
 
+如果 CLI 报告了上下文占用，输入框下方会显示已用量和该 CLI 报告的窗口大小。重新打开会话可以看到上次读数；换成新的 CLI 会话时，等它报告新的读数再显示。
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="./assets/illustrations/07-session-status-dark.webp" />
   <img alt="会话列表截图：每个会话前是所用 CLI 的图标，运行中的会话旁有蓝点" src="./assets/illustrations/07-session-status-light.webp" />
