@@ -6,7 +6,8 @@
  */
 
 import { Readable, Writable } from 'node:stream'
-import { client, methods, ndJsonStream, PROTOCOL_VERSION } from '@agentclientprotocol/sdk'
+import { client, methods, ndJsonStream, PROTOCOL_VERSION, RequestError } from '@agentclientprotocol/sdk'
+import { LlmError } from '@deepseek-ai/dsh-llm'
 import type { SubprocessHandle, SubprocessOutcome, SubprocessSpawnSpec } from '@deepseek-ai/dsh-subprocess'
 import type { AcpTransport, TransportHandlers } from './transport.ts'
 
@@ -20,6 +21,7 @@ export interface StdioTransportSpec {
   readonly graceMs: number
   /** Time after stdin EOF for the CLI to flush and exit by itself, in milliseconds. */
   readonly eofGraceMs: number
+  readonly nativeSteering?: boolean
   readonly spawn: (spec: SubprocessSpawnSpec) => SubprocessHandle
 }
 
@@ -190,6 +192,33 @@ function connectAgent(child: SubprocessHandle, handlers: TransportHandlers) {
     ).agent
 }
 
+const STEERING_REQUEST = '_session/steering'
+const METHOD_NOT_FOUND = -32601
+
+function nativeSteering(
+  agent: ReturnType<typeof connectAgent>,
+  untilClosed: UntilClosed,
+): NonNullable<AcpTransport['steer']> {
+  return async (sessionId, blocks, signal) => {
+    try {
+      const result = await untilClosed(
+        agent.request(STEERING_REQUEST, { sessionId, prompt: [...blocks] }, { cancellationSignal: signal }),
+      )
+      if (result !== null && typeof result === 'object' && 'outcome' in result) {
+        if (result.outcome === 'injected') return true
+        if (result.outcome === 'promptRequired' && 'reason' in result && result.reason === 'noRunningTurn') return false
+      }
+      throw new Error('Unexpected ACP steering acknowledgement')
+    } catch (error: unknown) {
+      if (error instanceof RequestError && error.code === METHOD_NOT_FOUND) return false
+      if (signal?.aborted === true) throw error
+      // A failure does not tell us whether the text was delivered. Queuing a
+      // second prompt in that case could send the same message twice.
+      throw new LlmError('CLI 未确认本次插话是否已收到。', 'CLI_PROMPT_FAILED', { cause: error })
+    }
+  }
+}
+
 function sessionOperations(
   agent: ReturnType<typeof connectAgent>,
   untilClosed: UntilClosed,
@@ -267,6 +296,7 @@ export function openStdioTransport(spec: StdioTransportSpec, handlers: Transport
         }),
       ),
     ...sessionOperations(agent, untilClosed, turnStderr(child)),
+    ...(spec.nativeSteering === true ? { steer: nativeSteering(agent, untilClosed) } : {}),
     dispose: (force = false) => {
       if (force) child.terminate()
       return (disposal ??= stopChild(child, spec.eofGraceMs))

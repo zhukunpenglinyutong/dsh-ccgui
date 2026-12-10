@@ -235,6 +235,13 @@ async function handleRequest({ id, method, params }) {
     case 'session/close':
       sessions.delete(params.sessionId)
       return respond(id, {})
+    case '_session/steering':
+      if (!process.argv.includes('--steering')) {
+        return send({ id, error: { code: -32601, message: `unknown method ${method}` } })
+      }
+      if (params.prompt[0]?.text === 'idle') return respond(id, { outcome: 'promptRequired', reason: 'noRunningTurn' })
+      if (params.prompt[0]?.text === 'invalid') return respond(id, {})
+      return respond(id, { outcome: 'injected' })
     case 'session/prompt': {
       const text = params.prompt.flatMap((block) => (block.type === 'text' ? [block.text] : [])).join(' ')
       const stopReason = await runPrompt(params.sessionId, text)

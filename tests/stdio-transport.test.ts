@@ -55,12 +55,13 @@ interface Harness {
 function open(
   argv: readonly string[] = [process.execPath, FAKE_AGENT],
   spawnChild: (spec: SubprocessSpawnSpec) => SubprocessHandle = spawnForTest,
+  nativeSteering = false,
 ): Harness {
   const updates: SessionUpdate[] = []
   const closed: Error[] = []
   const cwd = mkdtempSync(join(tmpdir(), 'ccgui-'))
   const transport = openStdioTransport(
-    { argv, cwd, env: {}, graceMs: 200, eofGraceMs: 500, spawn: spawnChild },
+    { argv, cwd, env: {}, graceMs: 200, eofGraceMs: 500, nativeSteering, spawn: spawnChild },
     {
       onUpdate: (update) => updates.push(update),
       onPermission: () => Promise.resolve({ outcome: { outcome: 'selected', optionId: 'once' } }),
@@ -84,6 +85,33 @@ describe('openStdioTransport', () => {
     })
     expect(updates.map((update) => update.sessionUpdate)).toEqual(['agent_thought_chunk', 'agent_message_chunk'])
     await transport.dispose()
+  })
+
+  it('allows the caller to queue when an older CLI has no steering method', async () => {
+    const { transport, cwd } = open(undefined, undefined, true)
+    try {
+      await transport.initialize()
+      const { sessionId } = await transport.newSession(cwd)
+      expect(transport.steer).toBeDefined()
+      await expect(transport.steer?.(sessionId, text('also'))).resolves.toBe(false)
+      await expect(transport.prompt(sessionId, text('also'))).resolves.toMatchObject({ stopReason: 'end_turn' })
+    } finally {
+      await transport.dispose()
+    }
+  })
+
+  it('recognizes a confirmed injection and a definite need to queue, without retrying an uncertain result', async () => {
+    const { transport, cwd } = open([process.execPath, FAKE_AGENT, '--steering'], undefined, true)
+    try {
+      await transport.initialize()
+      const { sessionId } = await transport.newSession(cwd)
+      expect(transport.steer).toBeDefined()
+      await expect(transport.steer?.(sessionId, text('also'))).resolves.toBe(true)
+      await expect(transport.steer?.(sessionId, text('idle'))).resolves.toBe(false)
+      await expect(transport.steer?.(sessionId, text('invalid'))).rejects.toMatchObject({ code: 'CLI_PROMPT_FAILED' })
+    } finally {
+      await transport.dispose()
+    }
   })
 
   it('answers permission requests through the handler', async () => {

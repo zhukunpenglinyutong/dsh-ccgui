@@ -27,6 +27,8 @@ export interface CliAgentConfig {
   args: string[]
   /** Added to the scrubbed environment; the place for this CLI's own credentials. */
   env: Record<string, string>
+  /** Enable the ACP steering extension for agents that implement it. */
+  nativeSteering?: boolean
 }
 
 /** What a new CLI session inherits from the one it replaces. */

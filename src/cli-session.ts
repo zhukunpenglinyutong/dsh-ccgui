@@ -275,7 +275,7 @@ export class CliSession {
       this.owesFreshNotice = false
       this.pushFreshSessionNotice()
     }
-    this.turns.enqueue({ ids: input.ids, blocks })
+    await this.turns.submit({ ids: input.ids, blocks }, signal)
   }
 
   private async promptBlocks(input: UserInput, signal: AbortSignal | undefined): Promise<AcpContentBlock[]> {

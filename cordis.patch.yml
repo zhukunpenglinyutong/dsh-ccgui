@@ -30,6 +30,7 @@
             name: OpenCode
             command: opencode
             args: [acp]
+            nativeSteering: true
           - id: codebuddy
             name: CodeBuddy CLI
             command: codebuddy
