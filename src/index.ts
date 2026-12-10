@@ -33,6 +33,7 @@ import { npxCacheDir, startFromNpxCache } from './npx-cache.ts'
 import { gitHandler, registerGitRoutes } from './git/git-routes.ts'
 import type { GitConnection, GitWebServer } from './git/git-routes.ts'
 import { readPtcWrap } from './session/ptc-call.ts'
+import { ModePicksFile } from './session/mode-picks.ts'
 import { CliAskPolicy } from './session/approval-policy.ts'
 import { CliSessionRegistry } from './session-registry.ts'
 import type { CliAgentConfig, SessionStart } from './session-registry.ts'
@@ -66,6 +67,7 @@ declare module '@deepseek-ai/cordis' {
 const PLUGIN_STOPPED_REASON = 'dsh-ccgui 插件已停止或重新加载（例如插件更新后），这条回复没有完成，请重新发送。'
 const PLUGIN_HOME = 'ccgui'
 const MODEL_CACHE_FILE = 'models.json'
+const MODE_PICKS_FILE = 'mode-picks.json'
 const MODEL_PROBE_DIR = 'model-probe'
 
 /** Plugin configuration. */
@@ -152,6 +154,7 @@ export default class CliBridge extends Service {
       warn: (message) => ctx.logger.warn(message),
       onCliSelected: (provider) => this.catalog.ensureListed(provider),
       createSession: (agent, sessionId, cwd, start) => this.createSession(agent, sessionId, cwd, start),
+      modePicks: new ModePicksFile(this.homePath(PLUGIN_HOME, MODE_PICKS_FILE)),
     })
     const modelCache = new ModelCacheFile(this.homePath(PLUGIN_HOME, MODEL_CACHE_FILE))
     this.catalog = new CliModelCatalog({

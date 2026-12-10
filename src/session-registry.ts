@@ -12,6 +12,7 @@ import type { ApprovalOutcome } from '@deepseek-ai/dsh-user-approval'
 import type { CliSession, PermissionAsk } from './cli-session.ts'
 import { CLI_TOOL_NAME, cliRoute, DEFAULT_MODEL_ID } from './constants.ts'
 import type { CliModeList } from './model-options.ts'
+import type { ModePicks, ModePicksFile } from './session/mode-picks.ts'
 import type { PtcWrap } from './session/ptc-call.ts'
 import type { ToolOutcome } from './tool-record.ts'
 
@@ -52,6 +53,7 @@ export interface RegistryDeps {
   /** Someone chose this CLI, so starting it is now acceptable. */
   onCliSelected(provider: string): void
   createSession(config: CliAgentConfig, sessionId: string, cwd: string, start: SessionStart): CliSession
+  readonly modePicks?: Pick<ModePicksFile, 'read' | 'save'>
 }
 
 /** The fields of a session log event the registry reads. */
@@ -79,14 +81,15 @@ export class CliSessionRegistry {
   private sessions: ReadonlyMap<string, LiveSession> = new Map()
   private stopping: ReadonlyMap<string, Promise<void>> = new Map()
   private turnMessages: ReadonlyMap<string, ReadonlySet<string>> = new Map()
-  /** Native modes picked while their session had no CLI yet, by harness session. */
-  private pickedModes: ReadonlyMap<string, { readonly provider: string; readonly mode: string }> = new Map()
+  /** Explicit choices belong to a harness session and its selected CLI route. */
+  private pickedModes: ModePicks
 
   constructor(
     agents: readonly CliAgentConfig[],
     private readonly deps: RegistryDeps,
   ) {
     this.agentsByProvider = new Map(agents.map((agent) => [cliRoute(agent.id), agent]))
+    this.pickedModes = this.readModePicks()
   }
 
   /** Provider routes of all configured CLIs. */
@@ -204,16 +207,11 @@ export class CliSessionRegistry {
    */
   async switchMode(sessionId: string, provider: string, mode: string): Promise<CliModeList | undefined> {
     if (!this.agentsByProvider.has(provider)) throw new LlmError(`未知的 CLI 路由：${provider}`, 'CLI_MODE_FAILED')
-    this.pickedModes = new Map([...this.pickedModes, [sessionId, { provider, mode }]])
     const live = this.sessions.get(sessionId)
-    if (live?.provider !== provider) return undefined
-    try {
-      return await live.session.switchMode(mode)
-    } catch (error: unknown) {
-      // The CLI refused the change, so the pick must not resurface with a later step.
-      this.forgetPick(sessionId, mode)
-      throw error
-    }
+    // A CLI refusal must not overwrite the previous choice for this session.
+    const modes = live?.provider === provider ? await live.session.switchMode(mode) : undefined
+    this.saveModePicks(new Map([...this.pickedModes, [sessionId, { provider, mode }]]))
+    return modes
   }
 
   /**
@@ -275,12 +273,11 @@ export class CliSessionRegistry {
   }
 
   /**
-   * Forget a harness session and stop its CLI, if it has one.
+   * Release the live agent. Its history and chosen CLI mode can still be reopened.
    * @param sessionId - the harness session.
    */
   disposeSession(sessionId: string): void {
     this.turnMessages = without(this.turnMessages, sessionId)
-    this.pickedModes = without(this.pickedModes, sessionId)
     this.stopSession(sessionId)
   }
 
@@ -299,16 +296,38 @@ export class CliSessionRegistry {
     if (typeof provider === 'string' && this.agentsByProvider.has(provider)) this.deps.onCliSelected(provider)
   }
 
-  /** A mode picked before the CLI started, if it was picked for this route. */
+  /** Apply this session's choice before sending any new input to the CLI. */
   private startMode(sessionId: string, provider: string): Pick<SessionStart, 'initialMode' | 'onModeRefused'> {
     const picked = this.pickedModes.get(sessionId)
-    if (picked?.provider !== provider) return {}
-    return { initialMode: picked.mode, onModeRefused: (mode) => this.forgetPick(sessionId, mode) }
+    return {
+      ...(picked?.provider === provider ? { initialMode: picked.mode } : {}),
+      onModeRefused: (mode) => {
+        // A choice can arrive after the session was created but before its CLI is ready.
+        const current = this.pickedModes.get(sessionId)
+        if (current?.provider === provider && current.mode === mode) {
+          this.saveModePicks(without(this.pickedModes, sessionId))
+        }
+      },
+    }
   }
 
-  /** Drop a refused pick, unless the user has picked another since. */
-  private forgetPick(sessionId: string, mode: string): void {
-    if (this.pickedModes.get(sessionId)?.mode === mode) this.pickedModes = without(this.pickedModes, sessionId)
+  private readModePicks(): ModePicks {
+    try {
+      return this.deps.modePicks?.read() ?? new Map()
+    } catch (error: unknown) {
+      this.deps.warn(`ccgui: could not read saved CLI modes: ${String(error)}`)
+      return new Map()
+    }
+  }
+
+  private saveModePicks(picks: ModePicks): void {
+    this.pickedModes = picks
+    try {
+      this.deps.modePicks?.save(picks)
+    } catch (error: unknown) {
+      // The running CLI already accepted the mode; only restart persistence was lost.
+      this.deps.warn(`ccgui: could not save CLI modes: ${String(error)}`)
+    }
   }
 
   private recordTurnMessage(sessionId: string, id: unknown): void {
