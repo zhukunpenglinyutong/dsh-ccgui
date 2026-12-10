@@ -15,6 +15,11 @@ type DeltaBlockType = 'text' | 'reasoning'
  */
 const WORDLESS = /^[\s\p{P}\p{S}]*$/u
 
+// An ACP agent can send an empty thought one character at a time. Hold a
+// possible placeholder until the rest of that thought arrives or it ends.
+const EMPTY_THOUGHT = /^(?:"\s*"|'\s*'|“\s*”|‘\s*’)?$/u
+const OPEN_QUOTE = /^["'“‘]$/u
+
 interface OpenBlock {
   readonly index: number
   readonly blockType: DeltaBlockType
@@ -27,6 +32,7 @@ export interface BlockState {
   readonly open?: OpenBlock
   /** Wordless text waiting to see whether real text follows; see {@link WORDLESS}. */
   readonly held?: string
+  readonly heldReasoning?: string
 }
 
 /** Result of one transition: the next state and the chunks to emit. */
@@ -45,9 +51,11 @@ export const EMPTY_BLOCKS: BlockState = { nextIndex: 0 }
  * @returns a state with no open block and its chunks.
  */
 export function closeOpenBlock(state: BlockState): BlockTransition {
-  if (state.held !== undefined) {
-    const opened = openBlock({ nextIndex: state.nextIndex }, 'text', state.held)
-    return { state: opened.state, chunks: [...opened.chunks, ...closeOpenBlock(opened.state).chunks] }
+  const { nextIndex, held, heldReasoning } = state
+  if (held !== undefined) return closeHeld(nextIndex, 'text', held)
+  if (heldReasoning !== undefined) {
+    if (EMPTY_THOUGHT.test(heldReasoning.trim())) return { state: { nextIndex }, chunks: [] }
+    return closeHeld(nextIndex, 'reasoning', heldReasoning)
   }
   if (state.open === undefined) return { state, chunks: [] }
   const { index, blockType, text } = state.open
@@ -72,13 +80,28 @@ export function appendDelta(state: BlockState, blockType: DeltaBlockType, text: 
       chunks: [{ type: deltaKind(blockType), index: open.index, text }],
     }
   }
-  const closed = closeOpenBlock(dropHeld(state))
-  const pending = blockType === 'text' ? (state.held ?? '') + text : text
+  const held = blockType === 'text' ? state.held : state.heldReasoning
+  const closed = closeOpenBlock(held === undefined ? dropHeld(state) : { nextIndex: state.nextIndex })
+  const pending = (held ?? '') + text
   if (blockType === 'text' && WORDLESS.test(pending)) {
     return { state: { ...closed.state, held: pending }, chunks: closed.chunks }
   }
+  if (blockType === 'reasoning' && mayBeEmptyThought(pending)) {
+    return { state: { ...closed.state, heldReasoning: pending }, chunks: closed.chunks }
+  }
   const opened = openBlock(closed.state, blockType, pending)
   return { state: opened.state, chunks: [...closed.chunks, ...opened.chunks] }
+}
+
+function mayBeEmptyThought(text: string): boolean {
+  const content = text.trim()
+  return EMPTY_THOUGHT.test(content) || OPEN_QUOTE.test(content)
+}
+
+function closeHeld(index: number, blockType: DeltaBlockType, text: string): BlockTransition {
+  const opened = openBlock({ nextIndex: index }, blockType, text)
+  const closed = closeOpenBlock(opened.state)
+  return { state: closed.state, chunks: [...opened.chunks, ...closed.chunks] }
 }
 
 function deltaKind(blockType: DeltaBlockType): 'text-delta' | 'reasoning-delta' {
