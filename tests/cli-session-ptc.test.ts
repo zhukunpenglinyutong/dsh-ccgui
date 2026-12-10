@@ -52,4 +52,28 @@ describe('CliSession in a PTC session', () => {
     expect(toolCallOf(chunks).name).toBe('cli_tool')
     await session.waitForTool('cli-1', allow)
   })
+
+  it('returns streamed ACP diagnostics and the exit code for a failed mirrored command', async () => {
+    const { session } = setup(async (t) => {
+      t.update(toolCall('a', { kind: 'execute', status: 'in_progress', rawInput: { command: 'checks' } }))
+      t.update(toolUpdate('a', { _meta: { terminal_output_delta: { terminal_id: 'a', data: 'checking\n' } } }))
+      t.update(
+        toolUpdate('a', {
+          status: 'failed',
+          _meta: {
+            terminal_output_delta: { terminal_id: 'a', data: 'access denied\n' },
+            terminal_exit: { terminal_id: 'a', exit_code: 17, signal: null },
+          },
+        }),
+      )
+      return 'end_turn' as const
+    })
+
+    const chunks = await collect(session.stream({ messages: go, ptc: PTC }))
+    expect(toolCallOf(chunks).name).toBe('run_code')
+    const outcome = await session.waitForTool('cli-1:ptc:1', allow)
+    expect(outcome.failed).toBe(true)
+    expect(outcome.text).toContain('checking\naccess denied')
+    expect(outcome.text).toContain('退出码：17')
+  })
 })

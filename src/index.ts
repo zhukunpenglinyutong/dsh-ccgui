@@ -252,7 +252,7 @@ export default class CliBridge extends Service {
         new CliBridgeAdapter({
           labelFor: (provider) => registry.labelFor(provider),
           resolveSession: (provider, sessionId) => registry.resolveSession(provider, sessionId),
-          ptcWrapFor: (provider, sessionId) => registry.ptcWrapFor(provider, sessionId),
+          ptcWrapFor: (provider, sessionId, tools) => registry.ptcWrapFor(provider, sessionId, tools),
           currentTurnMessageIds: (sessionId) => registry.currentTurnMessageIds(sessionId),
           modelsFor: (provider) => catalog.listModels(provider),
           modelName: (provider, model) => catalog.modelName(provider, model),

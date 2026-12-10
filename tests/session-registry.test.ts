@@ -579,6 +579,9 @@ describe('disposal', () => {
 })
 
 describe('ptcWrapFor', () => {
+  const runCode = { name: 'run_code', description: 'Run a PTC program', parameters: {} }
+  const mirror = { name: 'cli_tool', description: 'Mirror a CLI tool', parameters: {} }
+
   it('wraps nothing outside PTC mode', () => {
     const { registry } = setup({ composedPreset: () => 'standard' })
     expect(registry.ptcWrapFor('cli-x', 'dsh-1')).toBeUndefined()
@@ -588,6 +591,16 @@ describe('ptcWrapFor', () => {
   it('wraps by the PTC runtime in PTC mode', () => {
     const { registry } = setup({ composedPreset: () => 'ptc' })
     expect(registry.ptcWrapFor('cli-x', 'dsh-1')).toEqual({ timeoutMs: 600_000 })
+  })
+
+  it('wraps a composed PTC preset that exposes only the PTC entry', () => {
+    const { registry } = setup({ composedPreset: () => 'ops-ptc' })
+    expect(registry.ptcWrapFor('cli-x', 'dsh-1', [runCode])).toEqual({ timeoutMs: 600_000 })
+  })
+
+  it('keeps a directly callable mirror even when the request also offers run_code', () => {
+    const { registry } = setup({ composedPreset: () => 'ptc' })
+    expect(registry.ptcWrapFor('cli-x', 'dsh-1', [runCode, mirror])).toBeUndefined()
   })
 
   // Unwrapped, every mirrored call would be refused while the CLI carried on unseen.

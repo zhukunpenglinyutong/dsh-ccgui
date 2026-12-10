@@ -7,6 +7,8 @@
 
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { LlmError } from '@deepseek-ai/dsh-llm'
+import type { ToolSchema } from '@deepseek-ai/dsh-llm'
+import { RUN_CODE_NAME } from '@deepseek-ai/dsh-tools'
 import type { ToolRunContext } from '@deepseek-ai/dsh-tools'
 import type { ApprovalOutcome } from '@deepseek-ai/dsh-user-approval'
 import type { CliSession, PermissionAsk } from './cli-session.ts'
@@ -66,7 +68,7 @@ interface LiveSession {
 }
 
 const NO_MESSAGES: ReadonlySet<string> = new Set()
-/** This preset's tool executor only accepts `run_code`, so mirrored calls go out wrapped in it. */
+/** Fallback for a request that does not declare which tool executor it uses. */
 const PTC_PRESET = 'ptc'
 
 function without<K, V>(map: ReadonlyMap<K, V>, key: K): ReadonlyMap<K, V> {
@@ -220,13 +222,20 @@ export class CliSessionRegistry {
    * Decide whether a step's tool calls go out wrapped in `run_code`.
    * @param provider - the requested CLI route.
    * @param sessionId - the harness session.
+   * @param tools - the entry points the current request actually exposes.
    * @returns the wrap in PTC mode, otherwise undefined.
    * @throws when the PTC runtime cannot run the wrapping program: every mirrored call
    *   would be refused while the CLI carried on doing the work unseen.
    */
-  ptcWrapFor(provider: string, sessionId: string): PtcWrap | undefined {
+  ptcWrapFor(provider: string, sessionId: string, tools?: readonly ToolSchema[]): PtcWrap | undefined {
     const agent = this.deps.getAgent(sessionId)
-    if (agent === undefined || this.deps.composedPreset(agent) !== PTC_PRESET) return undefined
+    if (agent === undefined) return undefined
+    // Composed presets can use the same executor without sharing its preset name.
+    const needsWrap =
+      tools === undefined
+        ? this.deps.composedPreset(agent) === PTC_PRESET
+        : tools.some(({ name }) => name === RUN_CODE_NAME) && tools.every(({ name }) => name !== CLI_TOOL_NAME)
+    if (!needsWrap) return undefined
     const wrap = this.deps.ptcWrap()
     if (wrap !== undefined) return wrap
     const name = this.labelFor(provider) ?? provider
