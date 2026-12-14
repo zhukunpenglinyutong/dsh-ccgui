@@ -11,6 +11,7 @@ import type { ToolRunContext } from '@deepseek-ai/dsh-tools'
 import type { ApprovalOutcome } from '@deepseek-ai/dsh-user-approval'
 import type { CliSession, PermissionAsk } from './cli-session.ts'
 import { CLI_TOOL_NAME, cliRoute, DEFAULT_MODEL_ID } from './constants.ts'
+import type { CliContextSnapshot } from './constants.ts'
 import type { CliModeList } from './model-options.ts'
 import type { PtcWrap } from './session/ptc-call.ts'
 import type { ToolOutcome } from './tool-record.ts'
@@ -110,6 +111,11 @@ export class CliSessionRegistry {
    */
   isCliRoute(provider: string): boolean {
     return this.agentsByProvider.has(provider)
+  }
+
+  contextFor(sessionId: string, provider: string): CliContextSnapshot | undefined {
+    const live = this.sessions.get(sessionId)
+    return live?.provider === provider ? live.session.contextSnapshot() : undefined
   }
 
   /**

@@ -140,6 +140,7 @@ describe('apply', () => {
       ['dsh-ccgui.model-menu', 'conversation.input.right', 1000],
       ['dsh-ccgui.session-mark', 'sidebar.session.row.leading', 20],
       ['dsh-ccgui.mode-seat', 'conversation.input.left', 1],
+      ['dsh-ccgui.context', 'conversation.composer.dock', 1],
       ['dsh-ccgui.session-status-mark', 'sidebar.session.row.trailing', undefined],
       ['dsh-ccgui.settings', 'settings.section', 50],
       ['dsh-ccgui.settings', 'settings.section.icon', undefined],

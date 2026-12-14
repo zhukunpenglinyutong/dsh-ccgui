@@ -18,6 +18,8 @@ import { LlmError } from '@deepseek-ai/dsh-llm'
 import type { RequestMessage, StreamChunk } from '@deepseek-ai/dsh-llm'
 import { abortable } from './abortable.ts'
 import { AsyncQueue } from './async-queue.ts'
+import { readContextUsage } from './constants.ts'
+import type { CliContextSnapshot, CliContextUsage } from './constants.ts'
 import { readEffortList, readModeList, readModelList } from './model-options.ts'
 import type { CliEffortList, CliModeList } from './model-options.ts'
 import { nativeReplayState, readNativeSession, unseenUserInput } from './request-input.ts'
@@ -61,6 +63,7 @@ export class CliSession {
   private readonly effort: EffortState
   private readonly mode: ModeState
   private readonly turns: TurnQueue
+  private contextUsage: CliContextUsage | undefined
   private seen: ReadonlySet<string>
   private transport: AcpTransport | undefined
   private started: Promise<void> | undefined
@@ -134,6 +137,12 @@ export class CliSession {
   /** Ids of the user messages this session or its predecessors sent to a CLI. */
   get sentMessageIds(): ReadonlySet<string> {
     return this.seen
+  }
+
+  contextSnapshot(): CliContextSnapshot | undefined {
+    if (this.acpSessionId === undefined) return undefined
+    // An attached session with no report must not fall back to a previous process.
+    return this.contextUsage === undefined ? {} : { context: this.contextUsage }
   }
 
   /** The CLI's own modes, exactly as it last reported them. */
@@ -388,6 +397,9 @@ export class CliSession {
       onError: this.options.onError,
     })
     this.acpSessionId = acpSessionId
+    const checkpoint = this.options.contextCheckpoint
+    if (!reattachFailed && nativeSessionId !== undefined) this.contextUsage = checkpoint?.read(acpSessionId)
+    checkpoint?.save(acpSessionId, this.contextUsage)
     this.acceptsImages = acceptsImages
     this.owesFreshNotice = reattachFailed || (nativeSessionId === undefined && startsBlind)
   }
@@ -423,8 +435,18 @@ export class CliSession {
       case 'tool_call_update':
         if (!this.tools.isClaimed(update.toolCallId)) this.tools.apply(update, false)
         return
+      case 'usage_update':
+        this.observeContext(update)
+        return
       default:
     }
+  }
+
+  private observeContext(update: SessionUpdate): void {
+    const context = readContextUsage(update)
+    if (context === undefined) return
+    this.contextUsage = context
+    if (this.acpSessionId !== undefined) this.options.contextCheckpoint?.save(this.acpSessionId, context)
   }
 
   private handlePermission(request: RequestPermissionRequest): Promise<RequestPermissionResponse> {

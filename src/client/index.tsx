@@ -59,6 +59,8 @@ import type { WorktreeContext } from './worktree/worktree-register.tsx'
 import type { ExpansionStorage } from './worktree/worktree-expansion.ts'
 import { WORKTREE_GROUP_STYLES } from './worktree/worktree-group-styles.ts'
 import { WORKTREE_STYLES } from './worktree/worktree-styles.ts'
+import { CliContextSeat } from './context-seat.tsx'
+import { CONTEXT_SEAT_STYLES } from './context-styles.ts'
 
 interface SwitcherInjected {
   directory: Store<DirectoryState>
@@ -103,6 +105,7 @@ const SLOT = 'conversation.input.left'
 const MODEL_SLOT = 'conversation.input.right'
 /** Beside the CLI switcher: a CLI's mode belongs to that CLI session, read next to its name. */
 const MODE_SLOT = 'conversation.input.left'
+const CONTEXT_SLOT = 'conversation.composer.dock'
 /** Right after the switcher, which registers with the default order. */
 const MODE_SEAT_ORDER = 1
 const SESSION_ROW_SLOT = 'sidebar.session.row.leading'
@@ -161,7 +164,7 @@ const BROWSER_STORAGE: ScriptStorage & FeatureStorage & CliPrefsStorage & Expans
 function installStyles(): () => void {
   const tag = document.createElement('style')
   tag.dataset.plugin = 'dsh-ccgui'
-  tag.textContent = `${STYLES}${MODEL_MENU_STYLES}${TERMINAL_ENTRY_STYLES}${LAUNCH_SCRIPT_STYLES}${SESSION_TREE_STYLES}${SESSION_STATUS_STYLES}${SETTINGS_PAGE_STYLES}${CHANGES_STYLES}${WORKTREE_STYLES}${WORKTREE_GROUP_STYLES}`
+  tag.textContent = `${STYLES}${MODEL_MENU_STYLES}${TERMINAL_ENTRY_STYLES}${LAUNCH_SCRIPT_STYLES}${SESSION_TREE_STYLES}${SESSION_STATUS_STYLES}${SETTINGS_PAGE_STYLES}${CHANGES_STYLES}${WORKTREE_STYLES}${WORKTREE_GROUP_STYLES}${CONTEXT_SEAT_STYLES}`
   document.head.append(tag)
   return () => {
     tag.remove()
@@ -383,6 +386,20 @@ function registerModeSeat(ctx: ClientContext): void {
   )
 }
 
+function registerContextSeat(ctx: ClientContext): void {
+  ctx.slots.inject(CONTEXT_SLOT, () =>
+    ctx.slots.register(
+      {
+        name: CONTEXT_SLOT,
+        id: 'dsh-ccgui.context',
+        order: 1,
+        inject: (sessionId) => ({ sessionId, ...directoryFace(ctx, sessionId) }),
+      },
+      CliContextSeat,
+    ),
+  )
+}
+
 /**
  * Mark each session row and its header with the CLI it runs on.
  * @param ctx - the plugin's client context.
@@ -405,6 +422,7 @@ export function apply(ctx: ClientContext): void {
   const cliPrefs = createCliPrefs(BROWSER_STORAGE)
   registerComposerSlots(ctx, cliPrefs)
   registerModeSeat(ctx)
+  registerContextSeat(ctx)
   registerSessionMarks(ctx)
   const settings = createFeatureSettings(BROWSER_STORAGE)
   registerSettingsPage(ctx, settings, cliPrefs)
