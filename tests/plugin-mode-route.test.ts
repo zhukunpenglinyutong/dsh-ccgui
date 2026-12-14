@@ -5,8 +5,19 @@ import { join } from 'node:path'
 import { Readable } from 'node:stream'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { WAIT, addAgent, harness, load, start, stopStarted } from './fixtures/plugin-harness.ts'
+import {
+  WAIT,
+  addAgent,
+  harness,
+  load,
+  onlyAdapter,
+  openTurn,
+  request,
+  start,
+  stopStarted,
+} from './fixtures/plugin-harness.ts'
 import type { Harness } from './fixtures/plugin-harness.ts'
+import { collect, textOf, user } from './fixtures/cli-session-helpers.ts'
 
 // The fallback probe directory lives under the user's home; point it at a scratch
 // directory so the suite never writes to the real one.
@@ -88,6 +99,44 @@ describe('CliBridge mode route', () => {
 
     await fiber.dispose()
     expect(dispose).toHaveBeenCalled()
+  })
+
+  it('recovers the accepted mode from disk and applies it before the first prompt after restart', async () => {
+    const initial = harness({ homePath: false })
+    const fiber = await start(initial)
+    const session = { sessionId: 'dsh-1', provider: 'cli-fake' }
+    const { agent } = addAgent(initial, { preset: 'cli-fake' })
+    await initial.root.serial('agent/created', { agent, source: 'startup' })
+    await vi.waitFor(() => expect(initial.modelUpdates).toContain('cli-fake'), WAIT)
+    const first = await modeRoute(initial)
+
+    openTurn(initial, 'dsh-1', ['first'])
+    const original = await collect(onlyAdapter(initial).stream(request({ messages: [user('first', 'WHICH MODE')] })))
+    expect(textOf(original)).toContain('mode=default')
+    await expect(post(first, { ...session, mode: 'plan' })).resolves.toMatchObject({
+      success: true,
+      data: { modes: { current: 'plan' }, pending: null },
+    })
+    await fiber.dispose()
+    await initial.subprocess.allExited()
+
+    const restored = harness({ homePath: false })
+    await start(restored)
+    const resumed = addAgent(restored, { preset: 'cli-fake' })
+    await restored.root.serial('agent/created', { agent: resumed.agent, source: 'startup' })
+    await vi.waitFor(() => expect(restored.modelUpdates).toContain('cli-fake'), WAIT)
+    const afterRestart = await modeRoute(restored)
+    await expect(post(afterRestart, session)).resolves.toMatchObject({
+      success: true,
+      data: { pending: 'plan' },
+    })
+    await expect(post(afterRestart, { ...session, sessionId: 'dsh-2' })).resolves.toMatchObject({
+      data: { pending: null },
+    })
+
+    openTurn(restored, 'dsh-1', ['second'])
+    const reply = await collect(onlyAdapter(restored).stream(request({ messages: [user('second', 'WHICH MODE')] })))
+    expect(textOf(reply)).toContain('mode=plan')
   })
 
   it('holds a pick the CLI offers until it starts, and refuses one it never offered', async () => {
