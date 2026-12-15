@@ -1,11 +1,12 @@
 /**
  * CLI turns for one session: prompts waiting their turn, the turn in flight, and
- * cancelling it. Only one turn runs at a time; steering sent mid-turn waits here and
- * runs as the next turn.
+ * cancelling it. A CLI with native steering can accept new input in the running
+ * prompt; otherwise the next prompt waits for that turn to end.
  * @module dsh-ccgui/session/turn-queue
  */
 
 import type { ContentBlock as AcpContentBlock } from '@agentclientprotocol/sdk'
+import { abortable } from '../abortable.ts'
 import type { AcpTransport, PromptOutcome } from '../transport.ts'
 
 /** How a CLI turn ended. */
@@ -80,7 +81,17 @@ export class TurnQueue {
     return this.ended.promise
   }
 
-  enqueue(prompt: QueuedPrompt): void {
+  async submit(prompt: QueuedPrompt, signal: AbortSignal | undefined): Promise<void> {
+    signal?.throwIfAborted()
+    const target = this.running && !this.stopping && this.pending.length === 0 ? this.hooks.target() : undefined
+    if (
+      target?.transport.steer !== undefined &&
+      (await abortable(target.transport.steer(target.acpSessionId, prompt.blocks, signal), signal))
+    ) {
+      this.hooks.onSend(prompt)
+      return
+    }
+    signal?.throwIfAborted()
     this.pending = [...this.pending, prompt]
     this.pump()
   }

@@ -60,6 +60,8 @@ export interface AcpTransport {
   closeSession(sessionId: string): Promise<void>
   /** Resolves when the whole CLI turn ends, however many tools it ran. */
   prompt(sessionId: string, blocks: readonly ContentBlock[]): Promise<PromptOutcome>
+  /** Returns false only when no running prompt accepted the steering. */
+  steer?(sessionId: string, blocks: readonly ContentBlock[], signal?: AbortSignal): Promise<boolean>
   cancel(sessionId: string): void
   /** Stops the CLI. `force` skips the wait for it to exit by itself. */
   dispose(force?: boolean): Promise<void>
