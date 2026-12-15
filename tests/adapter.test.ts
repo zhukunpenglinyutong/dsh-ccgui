@@ -2,14 +2,14 @@ import { describe, expect, it, vi } from 'vitest'
 import { LlmError, ReasoningEffortId } from '@deepseek-ai/dsh-llm'
 import type { GenerateOptions, StreamChunk } from '@deepseek-ai/dsh-llm'
 import { CliBridgeAdapter, DEFAULT_MODEL_ID } from '../src/adapter.ts'
+import type { AdapterDeps } from '../src/adapter.ts'
 import type { CliSession } from '../src/cli-session.ts'
-import type { PtcWrap } from '../src/session/ptc-call.ts'
 
 const FINISH: StreamChunk = { type: 'finish', reason: { kind: 'stop' } }
 const LEVELS = { efforts: [{ id: ReasoningEffortId('high'), name: 'High' }], defaultEffort: ReasoningEffortId('high') }
 const CURRENT_TURN: ReadonlySet<string> = new Set(['m1'])
 
-function setup(ptcWrapFor: (provider: string, sessionId: string) => PtcWrap | undefined = () => undefined) {
+function setup(ptcWrapFor: AdapterDeps['ptcWrapFor'] = () => undefined) {
   const stream = vi.fn(async function* (): AsyncGenerator<StreamChunk> {
     yield FINISH
   })
@@ -17,10 +17,11 @@ function setup(ptcWrapFor: (provider: string, sessionId: string) => PtcWrap | un
     yield FINISH
   })
   const resolveSession = vi.fn((_provider: string, _sessionId: string) => ({ stream }) as unknown as CliSession)
+  const resolveWrap = vi.fn(ptcWrapFor)
   const adapter = new CliBridgeAdapter({
     labelFor: (provider) => (provider === 'cli-x' ? 'X CLI' : undefined),
     resolveSession,
-    ptcWrapFor: vi.fn(ptcWrapFor),
+    ptcWrapFor: resolveWrap,
     currentTurnMessageIds: () => CURRENT_TURN,
     modelsFor: (provider) => [
       { provider, id: DEFAULT_MODEL_ID, name: 'Small（默认）' },
@@ -30,7 +31,7 @@ function setup(ptcWrapFor: (provider: string, sessionId: string) => PtcWrap | un
     reasoningFor: (_provider, model) => (model === 'large' ? LEVELS : undefined),
     auxiliaryStream,
   })
-  return { adapter, stream, resolveSession, auxiliaryStream }
+  return { adapter, stream, resolveSession, resolveWrap, auxiliaryStream }
 }
 
 /** This SDK types `purpose` as always undefined; newer hosts do send it. */
@@ -112,6 +113,13 @@ describe('CliBridgeAdapter.stream', () => {
     const { adapter, stream } = setup(() => ({ timeoutMs: 600_000 }))
     await collect(adapter.stream(request()))
     expect(stream).toHaveBeenCalledWith(expect.objectContaining({ ptc: { timeoutMs: 600_000 } }))
+  })
+
+  it('uses the current request tool declarations to resolve the wrapper', async () => {
+    const tools = [{ name: 'run_code', description: 'Run a PTC program', parameters: {} }]
+    const { adapter, resolveWrap } = setup()
+    await collect(adapter.stream(request({ tools })))
+    expect(resolveWrap).toHaveBeenCalledWith('cli-x', 'dsh-1', tools)
   })
 
   // Checked before the session is resolved, so a CLI that cannot run here is never started.

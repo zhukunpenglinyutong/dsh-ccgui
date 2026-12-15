@@ -9,7 +9,7 @@ import type { ToolRunContext } from '@deepseek-ai/dsh-tools'
 import CliBridge from '../src/index.ts'
 import type { CliAgentConfig, Config } from '../src/index.ts'
 import { CLI_TOOL_NAME, DEFAULT_MODEL_ID } from '../src/constants.ts'
-import { collect, textOf, toolCallOf, user } from './fixtures/cli-session-helpers.ts'
+import { collect, textOf, toolCallOf, toolResult, user } from './fixtures/cli-session-helpers.ts'
 import {
   BASE,
   BROKEN,
@@ -516,7 +516,41 @@ describe('CliBridge sessions', () => {
 
 const PTC_RUNTIME = { language: 'typescript', programFormat: 'function-body', timeout: { defaultMs: 1, maxMs: 9_000 } }
 
+// Exercise the same schema checks as the SDK binding without running arbitrary tool code.
+function mirroredArguments(code: unknown): Record<string, unknown> {
+  const forwarded = /tools\.cli_tool\((.*)\)\)\.text$/s.exec(String(code))?.[1]
+  if (forwarded === undefined) throw new Error('Missing cli_tool arguments')
+  return JSON.parse(forwarded) as Record<string, unknown>
+}
+
 describe('CliBridge in PTC mode', () => {
+  it('keeps OPS diagnostics and continues in the same CLI after a failed command', async () => {
+    const h = harness()
+    h.root.provide('ptcRuntime', PTC_RUNTIME)
+    await start(h)
+    const { agent } = addAgent(h, { preset: 'ops-ptc' })
+    const tools = [{ name: 'run_code', description: 'Run a PTC program', parameters: {} }]
+    const messages = [user('m1', 'FAIL_COMMAND')]
+    const adapter = onlyAdapter(h)
+    openTurn(h, 'dsh-1', ['m1'])
+    const call = toolCallOf(await collect(adapter.stream(request({ messages, tools }))))
+    expect(call.name).toBe('run_code')
+    const exec = fake<ToolRunContext>({
+      agent,
+      callId: fake<ToolRunContext['callId']>(`${call.id}:ptc:1`),
+      signal: AbortSignal.timeout(10_000),
+    })
+    await expect(onlyTool(h).definition.execute(mirroredArguments(call.args.code), exec)).rejects.toThrow(
+      'ccgui-smoke-stdout\nccgui-smoke-stderr\n\n退出码：17',
+    )
+    const history = [...messages, toolResult()]
+    expect(textOf(await collect(adapter.stream(request({ messages: history, tools }))))).toBe('Command failed.')
+    openTurn(h, 'dsh-1', ['m2'])
+    const next = await collect(adapter.stream(request({ messages: [...history, user('m2', 'again')], tools })))
+    expect(textOf(next)).toBe('echo: again')
+    expect(h.subprocess.spawned).toHaveLength(1)
+  })
+
   it('sends a CLI call as run_code and runs its mirror under the nested id', async () => {
     const h = harness()
     h.root.provide('approval', { request: () => Promise.resolve('allowed-once' as const) })
@@ -533,9 +567,7 @@ describe('CliBridge in PTC mode', () => {
       callId: fake<ToolRunContext['callId']>(`${call.id}:ptc:1`),
       signal: AbortSignal.timeout(10_000),
     })
-    // The arguments the program hands the mirror tool binding.
-    const forwarded = /tools\.cli_tool\((.*)\)\)\.text$/s.exec(String(call.args.code))?.[1] ?? '{}'
-    const result = onlyTool(h).definition.execute(JSON.parse(forwarded) as Record<string, unknown>, exec)
+    const result = onlyTool(h).definition.execute(mirroredArguments(call.args.code), exec)
     await expect(result).resolves.toMatchObject({ text: 'Created out.txt' })
     expect(readFileSync(join(cwd, 'out.txt'), 'utf8')).toBe('hi\n')
   })

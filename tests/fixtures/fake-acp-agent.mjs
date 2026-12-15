@@ -173,7 +173,40 @@ function hang(sessionId) {
 const QUOTA_MESSAGE =
   '当前您在Hy4模型的免费使用量已超出频率限制，可在2026-11-12 12:21:09重置后使用。您可消耗积分继续使用该模型或切换至其他模型。'
 
+// Some ACP adapters only expose failed commands through terminal metadata.
+function failedCommand(sessionId) {
+  const toolCallId = `tool-${nextToolId++}`
+  update(sessionId, {
+    sessionUpdate: 'tool_call',
+    toolCallId,
+    title: 'smoke',
+    kind: 'execute',
+    status: 'in_progress',
+    rawInput: { command: 'smoke' },
+  })
+  for (const data of ['ccgui-smoke-stdout\n', 'ccgui-smoke-stderr\n']) {
+    update(sessionId, {
+      sessionUpdate: 'tool_call_update',
+      toolCallId,
+      _meta: { terminal_output_delta: { terminal_id: toolCallId, data } },
+    })
+  }
+  update(sessionId, {
+    sessionUpdate: 'tool_call_update',
+    toolCallId,
+    status: 'failed',
+    _meta: { terminal_exit: { terminal_id: toolCallId, exit_code: 17 } },
+  })
+  say(sessionId, 'Command failed.')
+  return 'end_turn'
+}
+
 function runPrompt(sessionId, text) {
+  if (text.trim() === 'REPORT CONTEXT') {
+    update(sessionId, { sessionUpdate: 'usage_update', used: 75_520, size: 128_000 })
+    say(sessionId, 'Context reported.')
+    return 'end_turn'
+  }
   if (text.trim() === 'WHICH MODEL') {
     say(sessionId, `model=${currentModel}`)
     return 'end_turn'
@@ -197,6 +230,8 @@ function runPrompt(sessionId, text) {
   }
   const [command, argument] = text.trim().split(/\s+/)
   switch (command) {
+    case 'FAIL_COMMAND':
+      return failedCommand(sessionId)
     case 'WRITE':
       return writeWithPermission(sessionId, argument)
     case 'AUTO':

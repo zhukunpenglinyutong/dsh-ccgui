@@ -137,6 +137,8 @@ worktree 收在所属项目下面的「Worktrees · N」分组里，展开后每
 
 会话列表里每个会话前是它所用 CLI 的图标，回合进行中旁边多一个呼吸的蓝点。
 
+如果 CLI 通过 ACP 上报上下文占用，输入框下方会显示「CLI 上下文」和已用百分比。点击可查看已用量和窗口大小。重新打开会话时会显示上次读数。如果 CLI 会话重建，收到新读数后才会再次显示。
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="./assets/illustrations/07-session-status-dark.webp" />
   <img alt="会话列表截图：每个会话前是所用 CLI 的图标，运行中的会话旁有蓝点" src="./assets/illustrations/07-session-status-light.webp" />
@@ -179,11 +181,15 @@ DSH 设置里的「CC GUI 设置」可以调整 CLI 菜单的顺序和开关，�
 | Kimi CLI | 尚未验证 | 尚未验证 |
 | Codex CLI | 不询问，直接执行 | 回合结束；**已启动的命令继续跑** |
 | PI CLI | 不询问，直接执行 | 命令结束 |
-| OMP CLI | 不询问，直接执行 | 回合结束 |
+| OMP CLI | 早期实测直接执行，部分版本在 ACP 下会逐次询问，见下方说明 | 回合结束 |
 | OpenCode | 按它的权限配置询问，走 DSH 审批卡片 | 命令结束 |
 | CodeBuddy CLI | 尚未验证 | 尚未验证 |
 
 继续跑的后台命令在会话关闭时才结束。表中是默认配置下在一台机器上的实测结果，配置和版本不同结果也可能不同。
+
+**OMP 每次执行命令都要审批怎么办？** 部分版本的 `omp acp` 会区分默认值和显式配置。即使 `omp config get tools.approvalMode` 显示 `yolo`，如果只是默认值，[OMP 在 ACP 下仍可能逐次询问](https://github.com/can1357/oh-my-pi/blob/main/packages/coding-agent/src/session/session-tools.ts#L1549-L1559)。可在项目目录运行 `omp config list --scope=project` 和 `omp config list --scope=global`，检查哪一层显式设置了 `tools.approvalMode`。命令和策略以所装版本的 `omp config --help` 和 `omp --help` 为准。
+
+想减少手动确认，可以在 OMP 侧配置审批策略，或在插件配置中指定非 CLI 的 `reviewProvider` 后，用 `/permission` 选择「EXP 自动审查」（[配置说明](#已知限制)）。后者会把审查所需的对话内容交给所选模型。DSH 的「完全权限」不会自动同意 OMP 发来的请求。
 
 <details>
 <summary>让 Claude Code / OpenCode 先询问再执行</summary>
@@ -232,7 +238,7 @@ OpenCode（项目的 `opencode.json`）：
 - CLI 会话按 **CLI 自己的原生模式**运行，DSH 的权限预设（`/permission`）只用于 DSH 自己的模型路由，两套互不转换。插件按 CLI 维度读取并缓存它通过 ACP `category: "mode"` 报告的模式集合，option id 与名字原样保留；CLI 何时发权限请求由它自己的模式决定，插件只把请求转发给 DSH 审批卡片，不代为放行。README 开头「审批与停止」表里的 auto / 手动模式就是各 CLI 自己的模式，配置和版本不同结果也可能不同。这份集合就是输入框左侧 CLI 名字右边的「CLI 模式」按钮：选项按 CLI 报来的名字列出，选中即把该 id 原样发给 CLI，会话里的 CLI 进程已在运行时马上生效，进程还没起来时则跟着下一条消息一起发出（按钮上有标注）；CLI 一个模式都没报告时这个按钮不出现，DSH 的访问模式控件照常显示；报告了模式时访问模式控件让位给它，仍可用 `/permission` 切换。CLI 问不问由它自己的模式决定，访问模式只影响问了之后由谁来答（见[审批与停止](#审批与停止)）。
 - 「EXP 自动审查」的 reviewer 请求会转给一个非 CLI 的 stateless 模型路由，不会进入 CLI 会话历史。这个路由必须在插件配置里用 `reviewProvider`（必填，不能是 CLI）和 `reviewModel`（可选，不填就用该提供方的第一个模型）指定；插件不会替你挑选，因为审查请求带着对话内容，自动挑选会把代码和费用交给你没选过的提供方。没配置时这个预设会提示去配置或改用其它预设。CLI 模型的推理等级不会带过去，审查模型按它自己的默认等级运行。这是请求路由的技术兼容，不代表 CLI 会话改用 DSH 权限预设。
 - 只转发文本和你自己写的消息、定时任务；图片和 DSH 写给自己模型的提醒不会发给 CLI。
-- CLI 会话不显示 tok/s、token 用量和缓存命中：ACP 每轮只给一个累计用量，换算不成 DSH 按单次请求统计的口径，显示出来会是错的。上下文用量也不准，CLI 自己管理上下文；窗口按 1000M 申报，是为了让 DSH 的压缩永远不启动。
+- CLI 会话不显示 tok/s、token 用量和缓存命中：ACP 每轮只给一个累计用量，换算不成 DSH 按单次请求统计的口径，显示出来会是错的。DSH 原生上下文面板中的 1000M 是插件为避免触发 DSH 压缩而申报的占位值。请以输入框下方的「CLI 上下文」为准，CLI 没有上报时不显示。
 - DSH 侧的上下文压缩对 CLI 会话不生效，包括 billion-context 这类插件的自动压缩、压缩提醒和 compress / search_context 等工具。CLI 每轮只收到新发的消息，对话历史存在 CLI 自己那边，DSH 压缩的是一份 CLI 不读的副本，压了也不会让 CLI 发给模型的上下文变小。上下文由 CLI 自己压缩（比如 Claude Code 的自动压缩）。如果想让 CLI 的模型请求经过某个代理，可以在 agent 配置的 `env` 里设置 CLI 认的地址变量，比如 Claude Code 的 `ANTHROPIC_BASE_URL`。
 - 每个打开的会话占一个 CLI 进程，会话关闭或 DSH 退出时才结束。
 

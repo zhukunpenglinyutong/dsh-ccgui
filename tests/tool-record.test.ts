@@ -388,7 +388,47 @@ describe('toolOutcome', () => {
   it('never reports a failure as an edit, even with no reason', () => {
     const diff = { type: 'diff' as const, path: '/repo/h.txt', newText: 'hi' }
     const failed = mergeToolUpdate(undefined, { toolCallId: 'a', status: 'failed', content: [diff] }, mint)
-    expect(toolOutcome(failed).text).toBe('(no output)')
+    expect(toolOutcome(failed).text).toBe('CLI 工具执行失败，ACP 未返回错误详情。')
+  })
+
+  it('retains the diagnostic tail when a command streams a large terminal transcript', () => {
+    const first = mergeToolUpdate(
+      undefined,
+      {
+        toolCallId: 'a',
+        _meta: { terminal_output: { terminal_id: 'a', data: `old prefix${'x'.repeat(40_000)}` } },
+      },
+      mint,
+    )
+    const failed = mergeToolUpdate(
+      first,
+      {
+        toolCallId: 'a',
+        status: 'failed',
+        rawOutput: { exit_code: 2 },
+        _meta: { terminal_output_delta: { terminal_id: 'a', data: '\nlast diagnostic' } },
+      },
+      mint,
+    )
+    const result = toolOutcome(failed)
+    expect(result.failed).toBe(true)
+    expect(result.text).toContain('仅保留末尾输出')
+    expect(result.text).not.toContain('old prefix')
+    expect(result.text).toMatch(/last diagnostic\n\n退出码：2$/)
+  })
+
+  it('keeps the explicit result when ACP also reports terminal metadata', () => {
+    const completed = mergeToolUpdate(
+      undefined,
+      {
+        toolCallId: 'a',
+        status: 'completed',
+        content: [{ type: 'content', content: { type: 'text', text: 'final result' } }],
+        _meta: { terminal_output_delta: { terminal_id: 'a', data: 'partial terminal output' } },
+      },
+      mint,
+    )
+    expect(toolOutcome(completed)).toMatchObject({ text: 'final result', failed: false })
   })
 
   it('marks a failed call', () => {

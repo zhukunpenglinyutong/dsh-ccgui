@@ -5,6 +5,8 @@
  */
 
 import type { ToolCallContent, ToolCallUpdate } from '@agentclientprotocol/sdk'
+import { exitCodeOf, mergeTerminalReport, terminalText } from './terminal-output.ts'
+import type { TerminalReport } from './terminal-output.ts'
 
 /** ACP tool-call lifecycle states. */
 type ToolStatus = 'pending' | 'in_progress' | 'completed' | 'failed'
@@ -27,6 +29,7 @@ export interface ToolRecord {
   readonly status: ToolStatus
   readonly rawInput?: unknown
   readonly rawOutput?: unknown
+  readonly terminal?: TerminalReport
   readonly content: readonly ToolCallContent[]
   /**
    * Latest reported file changes. Kept apart from `content` because a CLI may
@@ -58,6 +61,7 @@ export interface ToolOutcome {
 
 const DEFAULT_TITLE = 'Tool call'
 const NO_OUTPUT = '(no output)'
+const NO_FAILURE_DETAIL = 'CLI 工具执行失败，ACP 未返回错误详情。'
 const PERMISSION_PREVIEW_LINES = 20
 const OUTER_FENCE = /^(`{3,})(console)?\n([\s\S]*)\n\1$/
 
@@ -86,6 +90,7 @@ export function mergeToolUpdate(
     permissionRequested: false,
   }
   const diffs = diffsOf(update.content ?? [])
+  const terminal = mergeTerminalReport(base.terminal, update._meta)
   return {
     ...base,
     ...(update.title != null ? { title: update.title } : {}),
@@ -96,6 +101,7 @@ export function mergeToolUpdate(
     ...(update.locations != null ? { locations: update.locations.map((location) => location.path) } : {}),
     ...(update.rawInput != null ? { rawInput: update.rawInput } : {}),
     ...(update.rawOutput != null ? { rawOutput: update.rawOutput } : {}),
+    ...(terminal === undefined ? {} : { terminal }),
   }
 }
 
@@ -204,7 +210,13 @@ export function toolOutcome(record: ToolRecord): ToolOutcome {
   // A permission request reports a diff before anything is written, so on a failure
   // the diff says nothing about what happened.
   const editSummary = failed || diffs.length === 0 ? undefined : `Edited ${diffs.map((diff) => diff.path).join(', ')}`
-  const text = textOf(record.content) || editSummary || rawOutputText(record.rawOutput) || NO_OUTPUT
+  const output =
+    textOf(record.content) || editSummary || terminalText(record.terminal) || rawOutputText(record.rawOutput)
+  const exitCode = record.terminal?.exitCode ?? exitCodeOf(record.rawOutput)
+  const text =
+    failed && exitCode !== undefined
+      ? [output?.trimEnd(), `退出码：${exitCode}`].filter(Boolean).join('\n\n')
+      : output || (failed ? NO_FAILURE_DETAIL : NO_OUTPUT)
   return { text, failed, diffs }
 }
 
