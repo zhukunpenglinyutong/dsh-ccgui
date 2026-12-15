@@ -57,6 +57,38 @@ describe('closeOpenBlock', () => {
   })
 })
 
+describe('empty reasoning placeholders', () => {
+  it.each(['""', '" "', "''", '“ ”', '\n\t '])('omits an otherwise empty thought (%j)', (text) => {
+    const thought = appendDelta(EMPTY_BLOCKS, 'reasoning', text)
+    expect(thought.chunks).toEqual([])
+    expect(closeOpenBlock(thought.state)).toEqual({ state: EMPTY_BLOCKS, chunks: [] })
+  })
+
+  it('does not separate a following tool call with a split empty thought', () => {
+    const first = appendDelta(EMPTY_BLOCKS, 'reasoning', '"')
+    const second = appendDelta(first.state, 'reasoning', ' "')
+    expect([...first.chunks, ...second.chunks]).toEqual([])
+    const call = toolCallChunks(second.state, { id: 'cli-1', name: 'cli_tool', arguments: '{}' })
+    expect(call.chunks[0]).toEqual({ type: 'block-start', index: 0, blockType: 'tool-call' })
+  })
+
+  it('preserves a real thought whose first line resembles the placeholder', () => {
+    const first = appendDelta(EMPTY_BLOCKS, 'reasoning', '" "')
+    const next = appendDelta(first.state, 'reasoning', '\nActual explanation.')
+    expect(next.chunks).toEqual([
+      { type: 'block-start', index: 0, blockType: 'reasoning' },
+      { type: 'reasoning-delta', index: 0, text: '" "\nActual explanation.' },
+    ])
+  })
+
+  it('keeps an isolated quotation mark if the step ends there', () => {
+    const thought = appendDelta(EMPTY_BLOCKS, 'reasoning', '"')
+    const reply = appendDelta(thought.state, 'text', 'Done')
+    expect(reply.chunks[2]).toEqual({ type: 'block-end', index: 0, block: { type: 'reasoning', text: '"' } })
+    expect(reply.chunks[3]).toEqual({ type: 'block-start', index: 1, blockType: 'text' })
+  })
+})
+
 describe('toolCallChunks', () => {
   it('closes open text before the tool call and uses the next index', () => {
     const { state } = appendDelta(EMPTY_BLOCKS, 'text', 'running')
