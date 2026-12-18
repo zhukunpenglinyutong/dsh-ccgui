@@ -22,7 +22,7 @@
   "customManagers": [
     {
       "customType": "regex",
-      "description": "Adapter versions pinned in npx args, e.g. '@agentclientprotocol/codex-acp@2.5.0'",
+      "description": "Adapter versions pinned in npx args, e.g. '@agentclientprotocol/codex-acp@2.16.1'",
       "managerFilePatterns": ["/^cordis\\.patch\\.yml$/"],
       "matchStrings": ["'(?<depName>(?:@[\\w.-]+/)?[\\w.-]+)@(?<currentValue>\\d+\\.\\d+\\.\\d+)'"],
       "datasourceTemplate": "npm"

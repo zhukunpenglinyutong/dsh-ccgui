@@ -217,10 +217,10 @@ OpenCode（项目的 `opencode.json`）：
   name: dsh-ccgui
   config:
     agents:
-      - { id: claude, name: Claude Code, command: npx, args: [-y, '@agentclientprotocol/claude-agent-acp@0.101.0'] }
-      - { id: kimi, name: Kimi CLI, command: npx, args: [-y, '@moonshot-ai/kimi-code@2.5.2', acp] }
-      - { id: codex, name: Codex CLI, command: npx, args: [-y, '@agentclientprotocol/codex-acp@2.5.0'] }
-      - { id: pi, name: PI CLI, command: npx, args: [-y, 'pi-acp@0.0.34'] }
+      - { id: claude, name: Claude Code, command: npx, args: [-y, '@agentclientprotocol/claude-agent-acp@0.118.1'] }
+      - { id: kimi, name: Kimi CLI, command: npx, args: [-y, '@moonshot-ai/kimi-code@2.10.1', acp] }
+      - { id: codex, name: Codex CLI, command: npx, args: [-y, '@agentclientprotocol/codex-acp@2.16.1'] }
+      - { id: pi, name: PI CLI, command: npx, args: [-y, 'pi-acp@0.0.36'] }
       - { id: omp, name: OMP CLI, command: omp, args: [acp] }
       - { id: opencode, name: OpenCode, command: opencode, args: [acp] }
       - { id: codebuddy, name: CodeBuddy CLI, command: codebuddy, args: [--acp] }
@@ -251,7 +251,7 @@ OpenCode（项目的 `opencode.json`）：
 - 每次启动 DSH 后第一次用到某个 CLI，会短暂启动它询问模型。临时会话放在 DSH 主目录的 `ccgui/model-probe`；能删的会删掉，OMP 只支持关闭，每次会留下约 4KB 记录。
 - CLI 启动的时间上限是 `startTimeoutMs`，默认 180 秒，同时用于模型探测和聊天会话启动。Windows 用户反馈 Codex 适配器首次启动用了 127 秒，使用 v1.0.6 时可将这个配置从默认的 120 秒调至 180000 毫秒。首次下载期间请保持插件启用。
 - CodeBuddy CLI 要先登录或配好 API Key，否则提示 `Authentication required`。
-- Kimi CLI 通过 `npx` 拉取 `@moonshot-ai/kimi-code`，需要 Node.js 22.19 或更高版本；要先在终端运行 `npx @moonshot-ai/kimi-code@2.5.2`（或已安装的 `kimi`），在里面用 `/login` 登录。
+- Kimi CLI 通过 `npx` 拉取 `@moonshot-ai/kimi-code`，需要 Node.js 24.15 或更高版本；要先在终端运行 `npx @moonshot-ai/kimi-code@2.10.1`（或已安装的 `kimi`），在里面用 `/login` 登录。
 - “默认”后面的模型名按用户级配置询问得到，项目配置（比如 `opencode.json`）指定了别的模型时名字可能对不上，但实际仍按 CLI 的设置走。
 - Codex 按停止后已启动的命令留在后台，DSH 退出时才清理，ACP 没有提供停止它们的办法。Claude Code 会把预计超过 10 分钟的命令放到后台，同样如此；它也拒绝单独的 `sleep`。
 - 失败那一轮的消息不会自动补发（见[工作原理](#工作原理)），需要重新发送。

@@ -9,19 +9,19 @@
           - id: claude
             name: Claude Code
             command: npx
-            args: [-y, '@agentclientprotocol/claude-agent-acp@0.101.0']
+            args: [-y, '@agentclientprotocol/claude-agent-acp@0.118.1']
           - id: kimi
             name: Kimi CLI
             command: npx
-            args: [-y, '@moonshot-ai/kimi-code@2.5.2', acp]
+            args: [-y, '@moonshot-ai/kimi-code@2.10.1', acp]
           - id: codex
             name: Codex CLI
             command: npx
-            args: [-y, '@agentclientprotocol/codex-acp@2.5.0']
+            args: [-y, '@agentclientprotocol/codex-acp@2.16.1']
           - id: pi
             name: PI CLI
             command: npx
-            args: [-y, 'pi-acp@0.0.34']
+            args: [-y, 'pi-acp@0.0.36']
           - id: omp
             name: OMP CLI
             command: omp
