@@ -1,8 +1,7 @@
 /**
  * HTTP routes the 变更 panel posts to, under `/dsh-ccgui/git/<operation>`. The harness's
- * web server leaves authentication to each route, so every request first asks the
- * `connection` service for a rejection: its Host/Origin fence stops cross-site and DNS-
- * rebinding callers, and its login-token check stops anyone who is not the signed-in browser.
+ * web server admits every request before this handler runs (`auth: 'required'`), so the
+ * Host/Origin fence and the login-token check are its job, not this module's.
  * @module dsh-ccgui/git/git-routes
  */
 
@@ -16,13 +15,9 @@ export interface GitWebServer {
   register(route: {
     kind: 'prefix'
     path: string
+    auth: 'required'
     handler: (req: IncomingMessage, res: ServerResponse) => Promise<void>
   }): () => void
-}
-
-/** The parts of the harness's `connection` service this module uses. */
-export interface GitConnection {
-  requestRejection(request: { readonly headers: IncomingMessage['headers'] }): 401 | 403 | undefined
 }
 
 /** Request bodies are a directory and a list of paths; anything larger is refused. */
@@ -56,21 +51,14 @@ function messageOf(error: unknown): string {
 /**
  * Build the handler for every git route.
  * @param spawn - the subprocess service's spawn.
- * @param connection - the harness's trust check.
  * @param warn - logs failures that are not the user's doing.
  * @returns the request handler.
  */
 export function gitHandler(
   spawn: Spawn,
-  connection: GitConnection,
   warn: (message: string) => void,
 ): (req: IncomingMessage, res: ServerResponse) => Promise<void> {
   return async (req, res) => {
-    const rejection = connection.requestRejection(req)
-    if (rejection !== undefined) {
-      sendJson(res, rejection, { success: false, error: '未授权' })
-      return
-    }
     if (req.method !== 'POST') {
       sendJson(res, 405, { success: false, error: '只支持 POST' }, { allow: 'POST' })
       return
@@ -102,5 +90,5 @@ export function registerGitRoutes(
   webServer: GitWebServer,
   handler: (req: IncomingMessage, res: ServerResponse) => Promise<void>,
 ): () => void {
-  return webServer.register({ kind: 'prefix', path: GIT_ROUTE_PREFIX, handler })
+  return webServer.register({ kind: 'prefix', path: GIT_ROUTE_PREFIX, auth: 'required', handler })
 }

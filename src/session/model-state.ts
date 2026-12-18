@@ -3,7 +3,7 @@
  * @module dsh-ccgui/session/model-state
  */
 
-import { LlmError } from '@deepseek-ai/dsh-llm'
+import { cliError } from '../cli-errors.ts'
 import { abortable } from '../abortable.ts'
 import { DEFAULT_MODEL_ID } from '../constants.ts'
 import { readModelList } from '../model-options.ts'
@@ -84,7 +84,7 @@ export class ModelState {
       this.active = target
     } catch (error: unknown) {
       if (signal?.aborted === true) throw error
-      throw new LlmError(`${where.label} 无法切换到模型 ${target}：${errorMessage(error)}`, 'CLI_MODEL_FAILED', {
+      throw cliError(`${where.label} 无法切换到模型 ${target}：${errorMessage(error)}`, 'CLI_MODEL_FAILED', {
         cause: error,
       })
     }

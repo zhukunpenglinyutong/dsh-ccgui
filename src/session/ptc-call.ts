@@ -11,15 +11,27 @@ import { CLI_TOOL_NAME } from '../constants.ts'
 import { commandOf, toCliToolArgs } from '../tool-record.ts'
 import type { ToolRecord } from '../tool-record.ts'
 
-/** The only runtime shape whose program syntax `programFor` writes. */
+/** The only runtime language whose program syntax `programFor` writes. */
 const SUPPORTED_LANGUAGE = 'typescript'
-const SUPPORTED_FORMAT = 'function-body'
+/**
+ * Program shapes `programFor` can write. Function bodies return the mirrored call's text;
+ * REPL-shaped runtimes — DSH 0.3.0-rc.2 defaults to the scoped REPL — take statements and
+ * show only what `inspect` is handed. A plain vm Script is not wrapped.
+ */
+const SUPPORTED_FORMATS = ['function-body', 'scoped-repl', 'repl'] as const
+type SupportedFormat = (typeof SUPPORTED_FORMATS)[number]
+
+function isSupportedFormat(value: unknown): value is SupportedFormat {
+  return typeof value === 'string' && (SUPPORTED_FORMATS as readonly string[]).includes(value)
+}
 /** The executor's nested call id: the outer id, this marker, then a dispatch counter. */
 const NESTED_CALL_ID = /^(.+):ptc:\d+$/
 const UNTITLED_DESCRIPTION = 'CLI 工具调用'
 
 /** How to send a mirrored call in a PTC session. */
 export interface PtcWrap {
+  /** The syntax the host evaluates mirrored programs in. */
+  readonly format: SupportedFormat
   /**
    * The program's time budget. It covers the CLI running the tool and the user
    * answering its approval, so it is the runtime's longest allowed; omitted when
@@ -52,18 +64,20 @@ function longestTimeout(timeout: unknown): number | undefined {
  */
 export function readPtcWrap(runtime: unknown): PtcWrap | undefined {
   if (!isRecord(runtime)) return undefined
-  if (runtime.language !== SUPPORTED_LANGUAGE || runtime.programFormat !== SUPPORTED_FORMAT) return undefined
+  if (runtime.language !== SUPPORTED_LANGUAGE || !isSupportedFormat(runtime.programFormat)) return undefined
   const timeoutMs = longestTimeout(runtime.timeout)
-  return timeoutMs === undefined ? {} : { timeoutMs }
+  return timeoutMs === undefined ? { format: runtime.programFormat } : { format: runtime.programFormat, timeoutMs }
 }
 
 /**
- * Write the program. It returns the mirror tool's text and lets a failure propagate,
- * so a failed call shows as a failed `run_code`. JSON is valid source for the
- * arguments, quotes, newlines and line separators included.
+ * Write the program. A function body returns the mirror tool's text; a REPL shows it with
+ * `inspect`, the only output those runtimes surface. A failure propagates in both shapes,
+ * so a failed call shows as a failed `run_code`. JSON is valid source for the arguments,
+ * quotes, newlines and line separators included.
  */
-function programFor(record: ToolRecord): string {
-  return `return (await tools.${CLI_TOOL_NAME}(${JSON.stringify(toCliToolArgs(record))})).text`
+function programFor(record: ToolRecord, format: SupportedFormat): string {
+  const call = `(await tools.${CLI_TOOL_NAME}(${JSON.stringify(toCliToolArgs(record))})).text`
+  return format === 'function-body' ? `return ${call}` : `inspect(${call})`
 }
 
 function describe(record: ToolRecord): string {
@@ -83,7 +97,7 @@ export function ptcCall(record: ToolRecord, wrap: PtcWrap): StreamToolCall {
     id: record.callId,
     name: RUN_CODE_NAME,
     arguments: JSON.stringify({
-      code: programFor(record),
+      code: programFor(record, wrap.format),
       description: describe(record),
       ...(wrap.timeoutMs === undefined ? {} : { timeoutMs: wrap.timeoutMs }),
     }),

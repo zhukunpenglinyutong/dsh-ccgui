@@ -6,6 +6,7 @@
 import type { StopReason } from '@agentclientprotocol/sdk'
 import { LlmError } from '@deepseek-ai/dsh-llm'
 import type { FinishReason, StreamChunk } from '@deepseek-ai/dsh-llm'
+import { cliError } from '../cli-errors.ts'
 import { CLI_TOOL_NAME } from '../constants.ts'
 import { closeOpenBlock, toolCallChunks } from '../stream-blocks.ts'
 import type { BlockState, BlockTransition } from '../stream-blocks.ts'
@@ -223,5 +224,5 @@ export function turnEndStep(blocks: BlockState, end: TurnOutcome, label: string,
 export function turnFailure(error: Error, label: string): LlmError {
   return error instanceof LlmError
     ? error
-    : new LlmError(`${label} 执行失败：${error.message}`, 'CLI_PROMPT_FAILED', { cause: error })
+    : cliError(`${label} 执行失败：${error.message}`, 'CLI_PROMPT_FAILED', { cause: error })
 }

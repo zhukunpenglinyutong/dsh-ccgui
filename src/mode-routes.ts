@@ -2,8 +2,7 @@
  * The composer's mode route, under `/dsh-ccgui/modes`. A CLI's modes belong to the CLI:
  * the route only lists what that CLI reported and sends the chosen id back unchanged, so
  * no CLI mode is ever turned into a harness preset. Like the git routes, the harness's web
- * server leaves authentication to each route, so every request first asks `connection` for
- * a rejection.
+ * server admits every request before this handler runs (`auth: 'required'`).
  * @module dsh-ccgui/mode-routes
  */
 
@@ -17,13 +16,9 @@ export interface ModeWebServer {
   register(route: {
     kind: 'prefix'
     path: string
+    auth: 'required'
     handler: (req: IncomingMessage, res: ServerResponse) => Promise<void>
   }): () => void
-}
-
-/** The parts of the harness's `connection` service this module uses. */
-export interface ModeConnection {
-  requestRejection(request: { readonly headers: IncomingMessage['headers'] }): 401 | 403 | undefined
 }
 
 /** What the route reads from the bridge. */
@@ -82,21 +77,14 @@ function messageOf(error: unknown): string {
 /**
  * Build the handler for the mode route.
  * @param routes - what the bridge knows about native modes.
- * @param connection - the harness's trust check.
  * @param warn - logs failures that are not the user's doing.
  * @returns the request handler.
  */
 export function modeHandler(
   routes: ModeRoutes,
-  connection: ModeConnection,
   warn: (message: string) => void,
 ): (req: IncomingMessage, res: ServerResponse) => Promise<void> {
   return async (req, res) => {
-    const rejection = connection.requestRejection(req)
-    if (rejection !== undefined) {
-      sendJson(res, rejection, { success: false, error: '未授权' })
-      return
-    }
     if (req.method !== 'POST') {
       sendJson(res, 405, { success: false, error: '只支持 POST' }, { allow: 'POST' })
       return
@@ -131,15 +119,18 @@ export function modeHandler(
  * Serve the mode route on the harness's web server.
  * @param server - the harness's web server.
  * @param routes - what the bridge knows about native modes.
- * @param connection - the harness's trust check.
  * @param warn - logs failures that are not the user's doing.
  * @returns a disposer that unregisters the route.
  */
 export function registerModeRoute(
   server: ModeWebServer,
   routes: ModeRoutes,
-  connection: ModeConnection,
   warn: (message: string) => void,
 ): () => void {
-  return server.register({ kind: 'prefix', path: MODE_ROUTE_PREFIX, handler: modeHandler(routes, connection, warn) })
+  return server.register({
+    kind: 'prefix',
+    path: MODE_ROUTE_PREFIX,
+    auth: 'required',
+    handler: modeHandler(routes, warn),
+  })
 }

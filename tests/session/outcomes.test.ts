@@ -1,6 +1,7 @@
 import type { StopReason } from '@agentclientprotocol/sdk'
 import { LlmError } from '@deepseek-ai/dsh-llm'
 import { describe, expect, it } from 'vitest'
+import { cliError } from '../../src/cli-errors.ts'
 import { errorMessage, toolCallStep, turnDiagnostics, turnEndStep, turnFailure } from '../../src/session/outcomes.ts'
 import { ptcCall } from '../../src/session/ptc-call.ts'
 import { nativeReplayState } from '../../src/request-input.ts'
@@ -233,7 +234,7 @@ describe('toolCallStep', () => {
 
   it('hands the call over as run_code in a PTC session', () => {
     const record = mergeToolUpdate(undefined, { toolCallId: 'a', title: 'Run', status: 'in_progress' }, () => 'cli-1')
-    const step = toolCallStep(EMPTY_BLOCKS, record, REPLAY, { timeoutMs: 1_000 })
+    const step = toolCallStep(EMPTY_BLOCKS, record, REPLAY, { format: 'function-body' as const, timeoutMs: 1_000 })
 
     expect(step.done).toBe(true)
     expect(step.chunks.at(-1)).toEqual({ type: 'finish', reason: { kind: 'tool-calls' }, ...REPLAY })
@@ -244,7 +245,7 @@ describe('toolCallStep', () => {
         type: 'tool-call',
         id: 'cli-1',
         name: 'run_code',
-        arguments: ptcCall(record, { timeoutMs: 1_000 }).arguments,
+        arguments: ptcCall(record, { format: 'function-body', timeoutMs: 1_000 }).arguments,
       },
     })
   })
@@ -252,7 +253,7 @@ describe('toolCallStep', () => {
 
 describe('turnFailure', () => {
   it('passes an LlmError through unchanged', () => {
-    const error = new LlmError('already readable', 'CLI_START_FAILED')
+    const error = cliError('already readable', 'CLI_START_FAILED')
     expect(turnFailure(error, LABEL)).toBe(error)
   })
 

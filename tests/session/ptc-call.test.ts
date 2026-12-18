@@ -36,21 +36,27 @@ function runProgram(code: string, cliTool: Binding): Promise<unknown> {
 
 describe('readPtcWrap', () => {
   it('wraps for a TypeScript function-body runtime, with its longest timeout', () => {
-    expect(readPtcWrap(runtime())).toEqual({ timeoutMs: 600_000 })
+    expect(readPtcWrap(runtime())).toEqual({ format: 'function-body', timeoutMs: 600_000 })
+  })
+
+  // DSH 0.3.0-rc.2 runs the Node PTC provider as a scoped REPL by default.
+  it.each(['scoped-repl', 'repl'])('wraps for the %s syntax the host reports', (programFormat) => {
+    expect(readPtcWrap(runtime({ programFormat }))).toEqual({ format: programFormat, timeoutMs: 600_000 })
   })
 
   it('leaves the timeout out when the runtime has no deadline control', () => {
-    expect(readPtcWrap(runtime({ timeout: undefined }))).toEqual({})
-    expect(readPtcWrap(runtime({ timeout: { maxMs: 0 } }))).toEqual({})
-    expect(readPtcWrap(runtime({ timeout: { maxMs: 'long' } }))).toEqual({})
+    expect(readPtcWrap(runtime({ timeout: undefined }))).toEqual({ format: 'function-body' })
+    expect(readPtcWrap(runtime({ timeout: { maxMs: 0 } }))).toEqual({ format: 'function-body' })
+    expect(readPtcWrap(runtime({ timeout: { maxMs: 'long' } }))).toEqual({ format: 'function-body' })
   })
 
-  // The program is written as a TypeScript function body; another syntax would not run it.
+  // The program is written for function bodies and REPL statements; other syntaxes would not run it.
   it.each([
     ['no runtime', undefined],
     ['a non-object', 'typescript'],
     ['Python', runtime({ language: 'python' })],
     ['a TypeScript script', runtime({ programFormat: 'script' })],
+    ['an unknown format', runtime({ programFormat: 'module' })],
   ])('cannot wrap for %s', (_name, value) => {
     expect(readPtcWrap(value)).toBeUndefined()
   })
@@ -58,7 +64,7 @@ describe('readPtcWrap', () => {
 
 describe('ptcCall', () => {
   it('keeps the call id and sends a run_code call', () => {
-    const call = ptcCall(record(), { timeoutMs: 600_000 })
+    const call = ptcCall(record(), { format: 'function-body', timeoutMs: 600_000 })
     expect(call.id).toBe('cli-1')
     expect(call.name).toBe('run_code')
     const { code, ...rest } = argsOf(call)
@@ -67,26 +73,60 @@ describe('ptcCall', () => {
   })
 
   it('passes no timeout when the runtime has none', () => {
-    expect(argsOf(ptcCall(record(), {}))).not.toHaveProperty('timeoutMs')
+    expect(argsOf(ptcCall(record(), { format: 'function-body' }))).not.toHaveProperty('timeoutMs')
   })
 
   it('describes a command by the command, and an untitled call generically', () => {
     const command = record({ kind: 'execute', rawInput: { command: 'npm test' } })
-    expect(argsOf(ptcCall(command, {})).description).toBe('npm test')
-    expect(argsOf(ptcCall(record({ title: '  ' }), {})).description).toBe('CLI 工具调用')
+    expect(argsOf(ptcCall(command, { format: 'function-body' })).description).toBe('npm test')
+    expect(argsOf(ptcCall(record({ title: '  ' }), { format: 'function-body' })).description).toBe('CLI 工具调用')
   })
 
   it('runs a program that hands the mirror tool the same arguments and returns its text', async () => {
     const original = record({ title: 'He said "hi"\n\\ 改动 done', locations: ['/a.ts'] })
     const cliTool = vi.fn<Binding>(() => Promise.resolve({ text: 'edited', diffs: [] }))
-    await expect(runProgram(argsOf(ptcCall(original, {})).code, cliTool)).resolves.toBe('edited')
+    await expect(runProgram(argsOf(ptcCall(original, { format: 'function-body' })).code, cliTool)).resolves.toBe(
+      'edited',
+    )
     expect(cliTool).toHaveBeenCalledWith(toCliToolArgs(original))
   })
 
   // A failed call must fail run_code too, or the card would show it as a success.
   it('lets a failed mirror call fail the program', async () => {
     const cliTool = vi.fn<Binding>(() => Promise.reject(new Error('denied')))
-    await expect(runProgram(argsOf(ptcCall(record(), {})).code, cliTool)).rejects.toThrow('denied')
+    await expect(runProgram(argsOf(ptcCall(record(), { format: 'function-body' })).code, cliTool)).rejects.toThrow(
+      'denied',
+    )
+  })
+
+  // A scoped REPL evaluates statements and surfaces only what inspect() is handed.
+  it('shows the mirror text through inspect() when the runtime is a REPL', async () => {
+    const original = record({ title: 'Edit', locations: ['/a.ts'] })
+    const cliTool = vi.fn<Binding>(() => Promise.resolve({ text: 'edited', diffs: [] }))
+    const inspect = vi.fn<(value: unknown) => void>()
+    const { code } = argsOf(ptcCall(original, { format: 'scoped-repl' }))
+    expect(code).not.toContain('return ')
+    // eslint-disable-next-line @typescript-eslint/no-implied-eval -- the generated program is the unit under test
+    const body = new Function('tools', 'inspect', `return (async () => {\n${code}\n})()`) as (
+      tools: unknown,
+      inspect: (value: unknown) => void,
+    ) => Promise<unknown>
+    await body({ cli_tool: cliTool }, inspect)
+    expect(cliTool).toHaveBeenCalledWith(toCliToolArgs(original))
+    expect(inspect).toHaveBeenCalledWith('edited')
+  })
+
+  it('lets a failed mirror call fail a REPL program too', async () => {
+    const cliTool = vi.fn<Binding>(() => Promise.reject(new Error('denied')))
+    const inspect = vi.fn<(value: unknown) => void>()
+    const { code } = argsOf(ptcCall(record(), { format: 'scoped-repl' }))
+    // eslint-disable-next-line @typescript-eslint/no-implied-eval -- the generated program is the unit under test
+    const body = new Function('tools', 'inspect', `return (async () => {\n${code}\n})()`) as (
+      tools: unknown,
+      inspect: (value: unknown) => void,
+    ) => Promise<unknown>
+    await expect(body({ cli_tool: cliTool }, inspect)).rejects.toThrow('denied')
+    expect(inspect).not.toHaveBeenCalled()
   })
 })
 

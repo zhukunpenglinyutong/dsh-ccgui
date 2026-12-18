@@ -16,11 +16,13 @@ import { LlmError } from '@deepseek-ai/dsh-llm'
 import type { GenerateOptions, StreamChunk } from '@deepseek-ai/dsh-llm'
 import type { SessionId } from '@deepseek-ai/dsh-session'
 import type {} from '@deepseek-ai/dsh-subprocess'
+import { AgentToolRegistry } from '@deepseek-ai/dsh-tools/pipeline'
 import type { ToolRunContext } from '@deepseek-ai/dsh-tools'
 import type { ApprovalOutcome } from '@deepseek-ai/dsh-user-approval'
 import { CliBridgeAdapter } from './adapter.ts'
 import { CliSession } from './cli-session.ts'
 import type { PermissionAsk } from './cli-session.ts'
+import { cliError } from './cli-errors.ts'
 import { createCliTool } from './cli-tool.ts'
 import { CLI_TOOL_NAME, cliRoute, DEFAULT_START_TIMEOUT_MS, isCliRoute } from './constants.ts'
 import { ModelCacheFile } from './model-cache.ts'
@@ -31,7 +33,7 @@ import type { ImageRef } from './prompt-images.ts'
 import { probeModels } from './model-probe.ts'
 import { npxCacheDir, startFromNpxCache } from './npx-cache.ts'
 import { gitHandler, registerGitRoutes } from './git/git-routes.ts'
-import type { GitConnection, GitWebServer } from './git/git-routes.ts'
+import type { GitWebServer } from './git/git-routes.ts'
 import { readPtcWrap } from './session/ptc-call.ts'
 import { ContextSnapshots } from './session/context-snapshots.ts'
 import { registerContextRoute } from './context-route.ts'
@@ -40,6 +42,7 @@ import { CliSessionRegistry } from './session-registry.ts'
 import type { CliAgentConfig, SessionStart } from './session-registry.ts'
 import { openStdioTransport } from './stdio-transport.ts'
 import { startOnWindows } from './windows-command.ts'
+import { admitCliTool } from './tool-admission.ts'
 import { LoginPath, diskDirs, runShell } from './login-path.ts'
 import type { AcpTransport, TransportHandlers } from './transport.ts'
 
@@ -55,9 +58,8 @@ declare module '@deepseek-ai/cordis' {
      * call this plugin makes so the package does not have to depend on it.
      */
     attachments?: { readImage(ref: ImageRef, signal?: AbortSignal): Promise<{ data: Uint8Array }> }
-    /** The harness's web server and its trust check, narrowed to what the git routes use. */
+    /** The harness's web server, narrowed to the route fields these routes use. */
     webServer: GitWebServer
-    connection: GitConnection
   }
 }
 
@@ -131,6 +133,7 @@ export default class CliBridge extends Service {
   private readonly probes = new AbortController()
   private readonly askPolicy = new CliAskPolicy((message) => this.ctx.logger.warn(message))
   private readonly loginPath: LoginPath
+  private readonly agentTools = new AgentToolRegistry()
 
   constructor(
     ctx: Context,
@@ -200,10 +203,9 @@ export default class CliBridge extends Service {
    * just not the panel's backend.
    */
   private serveWebRoutes(): void {
-    this.ctx.inject(['webServer', 'connection'], (child) => {
+    this.ctx.inject(['webServer'], (child) => {
       const handler = gitHandler(
         (spec) => child.subprocess.spawn(spec),
-        child.connection,
         (message) => child.logger.warn(message),
       )
       child.effect(() => registerGitRoutes(child.webServer, handler), 'ccgui: git routes')
@@ -215,7 +217,6 @@ export default class CliBridge extends Service {
               modeState: (sessionId, provider) => this.modeState(sessionId, provider),
               switchMode: (sessionId, provider, mode) => this.switchMode(sessionId, provider, mode),
             },
-            child.connection,
             (message) => child.logger.warn(message),
           ),
         'ccgui: mode route',
@@ -224,7 +225,6 @@ export default class CliBridge extends Service {
         () =>
           registerContextRoute(
             child.webServer,
-            child.connection,
             (sessionId, provider) =>
               this.registry.contextFor(sessionId, provider) ?? this.contexts.snapshotFor(sessionId, provider),
           ),
@@ -251,9 +251,9 @@ export default class CliBridge extends Service {
   private async switchMode(sessionId: string, provider: string, mode: string): Promise<CliModeList | undefined> {
     if (this.registry.isCliRoute(provider)) {
       const { modes } = this.modeState(sessionId, provider)
-      if (modes === undefined) throw new LlmError('还没有读到这个 CLI 的模式列表，请稍后再试。', 'CLI_MODE_FAILED')
+      if (modes === undefined) throw cliError('还没有读到这个 CLI 的模式列表，请稍后再试。', 'CLI_MODE_FAILED')
       if (!modes.options.some((option) => option.value === mode)) {
-        throw new LlmError(`这个 CLI 没有报告模式 ${mode}。`, 'CLI_MODE_FAILED')
+        throw cliError(`这个 CLI 没有报告模式 ${mode}。`, 'CLI_MODE_FAILED')
       }
     }
     return this.registry.switchMode(sessionId, provider, mode)
@@ -276,11 +276,15 @@ export default class CliBridge extends Service {
         }),
       )
     }
-    // Admitted only for steps a CLI runs, so no other model ever sees this tool, and a
-    // CLI works from any mode without its calls needing a preset of their own.
-    ctx.tools.register(createCliTool({ waitForTool: (exec) => registry.waitForTool(exec) }), {
-      when: ({ modelSelection }) => registry.isCliRoute(modelSelection.provider),
-    })
+    // 0.3.0 dropped step-time tool conditions; the Agent-scoped registry replaces them.
+    // Including after registration lets a name conflict fail this plugin at load.
+    ctx.effect(
+      () => this.agentTools.register(createCliTool({ waitForTool: (exec) => registry.waitForTool(exec) })),
+      'ccgui: cli tool',
+    )
+    ctx.effect(() => ctx.tools.include(this.agentTools), 'ccgui: cli tool registry')
+    // Agents created before this plugin loaded receive no creation event.
+    for (const agent of ctx.agents.list()) admitCliTool(this.agentTools, registry, agent)
   }
 
   private async firstModel(provider: string): Promise<string | undefined> {
@@ -324,6 +328,7 @@ export default class CliBridge extends Service {
     const { ctx, registry, probes } = this
     ctx.on('agent/created', ({ agent }) => {
       registry.routeAgent(agent)
+      admitCliTool(this.agentTools, registry, agent)
       return undefined
     })
     // The Web client creates a session under the default preset and switches it
@@ -342,7 +347,12 @@ export default class CliBridge extends Service {
         }
       })
     })
-    ctx.on('session/event', (session, event) => registry.observeEvent(session.id, event))
+    ctx.on('session/event', (session, event) => {
+      registry.observeEvent(session.id, event)
+      if (event.type !== 'model/selection') return
+      const agent = ctx.agents.get(session.id)
+      if (agent !== undefined) admitCliTool(this.agentTools, registry, agent, event.data.provider)
+    })
     ctx.on('agent/disposed', ({ agent }) => registry.disposeSession(agent.id))
     ctx.effect(
       () => () => {

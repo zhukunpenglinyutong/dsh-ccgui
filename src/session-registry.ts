@@ -6,11 +6,11 @@
  */
 
 import type { Agent } from '@deepseek-ai/dsh-agent'
-import { LlmError } from '@deepseek-ai/dsh-llm'
 import type { ToolSchema } from '@deepseek-ai/dsh-llm'
 import { RUN_CODE_NAME } from '@deepseek-ai/dsh-tools'
 import type { ToolRunContext } from '@deepseek-ai/dsh-tools'
 import type { ApprovalOutcome } from '@deepseek-ai/dsh-user-approval'
+import { cliError } from './cli-errors.ts'
 import type { CliSession, PermissionAsk } from './cli-session.ts'
 import { CLI_TOOL_NAME, cliRoute, DEFAULT_MODEL_ID } from './constants.ts'
 import type { CliContextSnapshot } from './constants.ts'
@@ -211,7 +211,7 @@ export class CliSessionRegistry {
    * @throws when the route is not a configured CLI, or the CLI refuses the change.
    */
   async switchMode(sessionId: string, provider: string, mode: string): Promise<CliModeList | undefined> {
-    if (!this.agentsByProvider.has(provider)) throw new LlmError(`未知的 CLI 路由：${provider}`, 'CLI_MODE_FAILED')
+    if (!this.agentsByProvider.has(provider)) throw cliError(`未知的 CLI 路由：${provider}`, 'CLI_MODE_FAILED')
     this.pickedModes = new Map([...this.pickedModes, [sessionId, { provider, mode }]])
     const live = this.sessions.get(sessionId)
     if (live?.provider !== provider) return undefined
@@ -245,7 +245,7 @@ export class CliSessionRegistry {
     const wrap = this.deps.ptcWrap()
     if (wrap !== undefined) return wrap
     const name = this.labelFor(provider) ?? provider
-    throw new LlmError(`${name} 不支持当前的 PTC 运行时，请切回标准模式。`, 'CLI_WRONG_PRESET')
+    throw cliError(`${name} 不支持当前的 PTC 运行时，请切回标准模式。`, 'CLI_WRONG_PRESET')
   }
 
   /**
@@ -256,14 +256,14 @@ export class CliSessionRegistry {
    */
   resolveSession(provider: string, sessionId: string): CliSession {
     const config = this.agentsByProvider.get(provider)
-    if (config === undefined) throw new LlmError(`未知的 CLI 路由：${provider}`, 'CLI_START_FAILED')
+    if (config === undefined) throw cliError(`未知的 CLI 路由：${provider}`, 'CLI_START_FAILED')
     const agent = this.deps.getAgent(sessionId)
-    if (agent === undefined) throw new LlmError(`找不到会话 ${sessionId}。`, 'CLI_START_FAILED')
+    if (agent === undefined) throw cliError(`找不到会话 ${sessionId}。`, 'CLI_START_FAILED')
     const current = this.sessions.get(sessionId)
     if (current?.provider === provider && !current.session.replaceable) return current.session
     this.stopSession(sessionId)
     const { cwd } = agent.session.header
-    if (cwd === undefined) throw new LlmError(`${config.name} 需要工作目录，但这个会话没有。`, 'CLI_START_FAILED')
+    if (cwd === undefined) throw cliError(`${config.name} 需要工作目录，但这个会话没有。`, 'CLI_START_FAILED')
     const session = this.deps.createSession(config, sessionId, cwd, {
       sentMessageIds: current?.session.sentMessageIds ?? NO_MESSAGES,
       after: this.stopping.get(sessionId) ?? Promise.resolve(),

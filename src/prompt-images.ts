@@ -7,6 +7,7 @@
 
 import type { ContentBlock as AcpContentBlock } from '@agentclientprotocol/sdk'
 import { LlmError, offloadedImageText, textOnlyImageText } from '@deepseek-ai/dsh-llm'
+import { cliError } from './cli-errors.ts'
 
 /**
  * The fields of the harness's image reference this bridge relies on. The full type
@@ -52,7 +53,7 @@ async function imageBlock(
     return { type: 'image', mimeType: ref.mediaType, data: Buffer.from(data).toString('base64') }
   } catch (error: unknown) {
     signal?.throwIfAborted()
-    throw new LlmError(`无法读取图片「${imageLabel(ref)}」，这条消息没有发送。`, 'CLI_PROMPT_FAILED', {
+    throw cliError(`无法读取图片「${imageLabel(ref)}」，这条消息没有发送。`, 'CLI_PROMPT_FAILED', {
       cause: error,
     })
   }

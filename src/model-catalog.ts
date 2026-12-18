@@ -12,7 +12,7 @@ import { DEFAULT_MODEL_ID } from './constants.ts'
 import { learnEfforts, reasoningFor } from './model-efforts.ts'
 import { olderVersions } from './model-versions.ts'
 import type { CliEffortList, CliModeList, CliModelList, CliModelOption } from './model-options.ts'
-import { npxManifestHint } from './session/start-hint.ts'
+import { modelListHint } from './session/start-hint.ts'
 
 /** What the catalog needs from the bridge. */
 export interface ModelCatalogDeps {
@@ -229,7 +229,7 @@ export class CliModelCatalog {
     } catch (error: unknown) {
       if (!this.deps.signal?.aborted) {
         const reason = String(error)
-        this.unlisted(provider, npxManifestHint(reason) ?? FAILED_HINT, reason)
+        this.unlisted(provider, modelListHint(reason) ?? FAILED_HINT, reason)
       }
       return
     }

@@ -26,7 +26,7 @@
 
 ## 快速开始
 
-需要 DSH `>=0.2.2-rc.1`，以及已安装并登录的 CLI。
+需要 DSH `>=0.3.0-rc.1`，以及已安装并登录的 CLI。
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="./assets/illustrations/02-install-dark.webp" />
@@ -395,7 +395,7 @@ MIT。`src/stdio-transport.ts` 改编自 DSH 的 `subagent-acp`（同为 MIT）�
 [coverage-link]: https://codecov.io/gh/zhukunpenglinyutong/dsh-ccgui
 [license-shield]: https://img.shields.io/github/license/zhukunpenglinyutong/dsh-ccgui?color=white&labelColor=black&style=flat-square
 [license-link]: ./LICENSE
-[dsh-shield]: https://img.shields.io/badge/DSH-%3E%3D0.2.2--rc.1-4d6bfe?labelColor=black&style=flat-square
+[dsh-shield]: https://img.shields.io/badge/DSH-%3E%3D0.3.0--rc.1-4d6bfe?labelColor=black&style=flat-square
 [stars-shield]: https://img.shields.io/github/stars/zhukunpenglinyutong/dsh-ccgui?color=ffcb47&labelColor=black&style=flat-square
 [forks-shield]: https://img.shields.io/github/forks/zhukunpenglinyutong/dsh-ccgui?color=8ae8ff&labelColor=black&style=flat-square
 [issues-shield]: https://img.shields.io/github/issues/zhukunpenglinyutong/dsh-ccgui?color=ff80eb&labelColor=black&style=flat-square

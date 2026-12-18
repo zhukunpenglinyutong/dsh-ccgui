@@ -40,7 +40,7 @@ function setup(overrides: Partial<RegistryDeps> = {}) {
   const deps: RegistryDeps = {
     getAgent: (id) => (id === agent.id ? agent : undefined),
     composedPreset: () => undefined,
-    ptcWrap: () => ({ timeoutMs: 600_000 }),
+    ptcWrap: () => ({ format: 'scoped-repl' as const, timeoutMs: 600_000 }),
     onCliSelected: vi.fn(),
     ask: vi.fn(() => Promise.resolve('allowed-once' as const)),
     warn: vi.fn(),
@@ -590,12 +590,12 @@ describe('ptcWrapFor', () => {
 
   it('wraps by the PTC runtime in PTC mode', () => {
     const { registry } = setup({ composedPreset: () => 'ptc' })
-    expect(registry.ptcWrapFor('cli-x', 'dsh-1')).toEqual({ timeoutMs: 600_000 })
+    expect(registry.ptcWrapFor('cli-x', 'dsh-1')).toEqual({ format: 'scoped-repl', timeoutMs: 600_000 })
   })
 
   it('wraps a composed PTC preset that exposes only the PTC entry', () => {
     const { registry } = setup({ composedPreset: () => 'ops-ptc' })
-    expect(registry.ptcWrapFor('cli-x', 'dsh-1', [runCode])).toEqual({ timeoutMs: 600_000 })
+    expect(registry.ptcWrapFor('cli-x', 'dsh-1', [runCode])).toEqual({ format: 'scoped-repl', timeoutMs: 600_000 })
   })
 
   it('keeps a directly callable mirror even when the request also offers run_code', () => {

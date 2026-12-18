@@ -7,12 +7,13 @@
  */
 
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import type { KeyboardEvent, MutableRefObject, RefObject } from 'react'
-import { isMobileDevice, observeComposition, rankByName } from '@deepseek-ai/dsh-client-ui-primitives'
+import type { KeyboardEvent, RefObject } from 'react'
+import { isMobileDevice, observeComposition } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { DirectorySelection } from './choices.ts'
 import { isRow, rowCount } from './menu-models.ts'
 import type { MenuModels, MenuRow, MenuSection } from './menu-models.ts'
 import { SEARCH_ABOVE } from './model-card.tsx'
+import { rankByName } from './search.ts'
 
 const UNKNOWN_ERROR_LABEL = '未知错误'
 
@@ -29,7 +30,11 @@ function keyAction({ key, shiftKey }: KeyboardEvent): KeyAction | undefined {
   return key === 'ArrowUp' ? -1 : undefined
 }
 
-function useCloseOnOutsidePress(open: boolean, inside: readonly RefObject<HTMLElement>[], close: () => void): void {
+function useCloseOnOutsidePress(
+  open: boolean,
+  inside: readonly RefObject<HTMLElement | null>[],
+  close: () => void,
+): void {
   useEffect(() => {
     if (!open) return undefined
     const onPress = (event: MouseEvent): void => {
@@ -64,7 +69,7 @@ function useMenuFocus(
   open: boolean,
   searchable: boolean,
   activeRowId: string,
-  searchRef: RefObject<HTMLInputElement>,
+  searchRef: RefObject<HTMLInputElement | null>,
 ): void {
   useEffect(() => {
     if (open && searchable && !isMobileDevice()) searchRef.current?.focus()
@@ -76,7 +81,7 @@ function useMenuFocus(
 
 /** Safari sends the Enter that commits pinyin after composition ends, not flagged as composing. */
 function useCompositionGuard(): (event: globalThis.KeyboardEvent) => boolean {
-  const composition = useRef<ReturnType<typeof observeComposition>>()
+  const composition = useRef<ReturnType<typeof observeComposition> | undefined>(undefined)
   useEffect(() => {
     const observed = observeComposition(document)
     composition.current = observed
@@ -96,10 +101,10 @@ interface ModelFailure {
 interface ChooseOptions {
   readonly models: MenuModels
   readonly select: SelectModel
-  readonly triggerRef: RefObject<HTMLButtonElement>
-  readonly searchRef: RefObject<HTMLInputElement>
+  readonly triggerRef: RefObject<HTMLButtonElement | null>
+  readonly searchRef: RefObject<HTMLInputElement | null>
   /** Counts closings, so a late answer can tell the menu it was asked from has gone. */
-  readonly closings: MutableRefObject<number>
+  readonly closings: RefObject<number>
   readonly close: (restoreFocus: boolean) => void
 }
 
@@ -144,7 +149,7 @@ function useChooseModel({ models, select, triggerRef, searchRef, closings, close
 
 /** Focus moving anywhere outside these elements closes the menu. */
 function closeOnBlurOutside(
-  inside: readonly RefObject<HTMLElement>[],
+  inside: readonly RefObject<HTMLElement | null>[],
   close: () => void,
 ): (event: { relatedTarget: EventTarget | null }) => void {
   return ({ relatedTarget }) => {
@@ -164,7 +169,7 @@ export interface ModelSeatProps {
 }
 
 /** Open state, search text and highlight, which a close resets together. */
-function useMenuState(triggerRef: RefObject<HTMLButtonElement>) {
+function useMenuState(triggerRef: RefObject<HTMLButtonElement | null>) {
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
   const [highlight, setHighlight] = useState<number | null>(null)

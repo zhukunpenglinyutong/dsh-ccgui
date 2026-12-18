@@ -120,15 +120,20 @@ const NOT_STARTED = { blank: true }
 const NO_CHOICE_LABEL = '选择 CLI'
 const SWITCH_FAILED_LABEL = '切换失败'
 
-// The composer slot wraps each entry, hence its `> * >`. A session row has one 16px cell,
-// so this mark gives way to whichever occupant the harness put there first.
-// The slot renders after the permission control, inside a `display: contents` wrapper,
-// so `order` moves this between the + button and that control. If the harness changes
-// its markup the button only shifts along the row. Colors and metrics follow the
-// neighboring controls.
+// The composer slot wraps each entry, hence its `> * >` and `[data-slot]` forms: hosts
+// before 0.3.0-rc.2 put the entry straight under the slot, newer ones add a per-entry
+// `[data-slot-item]` anchor, both `display: contents`. A session row has one 16px cell,
+// so this mark gives way to whichever occupant the harness put there first — an earlier
+// sibling inside its entry, or an earlier entry in the slot that actually drew something
+// (rc.2 keeps an empty anchor for every entry, which must not cost the mark its cell).
+// The slot renders after the
+// permission control, inside a `display: contents` wrapper, so `order` moves this
+// between the + button and that control. Colors and metrics follow the neighboring
+// controls.
 const STYLES = `
 .${WRAP_CLASS} { order: -1; }
 :has(> * > .${WRAP_CLASS}) > :first-child { order: -2; }
+:has(> [data-slot="conversation.input.left"] .${WRAP_CLASS}) > :first-child { order: -2; }
 .${BUTTON_CLASS} {
   display: flex;
   align-items: center;
@@ -149,7 +154,9 @@ const STYLES = `
 .${BUTTON_CLASS}:focus-visible { box-shadow: 0 0 0 2px var(--dsw-focus-ring-color, currentColor); }
 .${BUTTON_CLASS}:disabled { cursor: default; }
 .${SESSION_MARK_CLASS} { display: inline-flex; color: var(--dsw-alias-label-secondary); }
+.${SESSION_MARK_CLASS}:not(:first-child) { display: none; }
 [data-slot="${SESSION_ROW_SLOT}"] > * ~ .${SESSION_MARK_CLASS} { display: none; }
+[data-slot="${SESSION_ROW_SLOT}"] > [data-slot-item]:not(:empty) ~ [data-slot-item] .${SESSION_MARK_CLASS} { display: none; }
 `
 
 // Looked up on each call: touching `localStorage` can throw where storage is blocked, and

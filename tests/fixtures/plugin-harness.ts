@@ -14,7 +14,8 @@ import type { Fiber, Message } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { GenerateOptions, LlmAdapter, StreamChunk } from '@deepseek-ai/dsh-llm'
 import type { Session, SessionEvent, SessionHeader, SessionId } from '@deepseek-ai/dsh-session'
-import type { ToolDefinition, ToolRegistrationOptions } from '@deepseek-ai/dsh-tools'
+import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
+import type { AgentToolRegistry } from '@deepseek-ai/dsh-tools/pipeline'
 import CliBridge from '../../src/index.ts'
 import type { CliAgentConfig, Config } from '../../src/index.ts'
 import { DEFAULT_MODEL_ID } from '../../src/constants.ts'
@@ -53,7 +54,6 @@ export const sid = (id: string): SessionId => id as SessionId
 
 interface Registration {
   readonly definition: ToolDefinition
-  readonly options: ToolRegistrationOptions | undefined
 }
 
 interface ReviewMock {
@@ -72,6 +72,7 @@ export interface Harness {
   readonly subprocess: NodeSubprocess
   readonly adapters: { providers: string[]; adapter: LlmAdapter }[]
   readonly tools: Registration[]
+  readonly toolRegistry: AgentToolRegistry | undefined
   readonly agents: Map<string, Agent>
   readonly presets: Map<Context, string>
   readonly logs: Message[]
@@ -92,6 +93,7 @@ export function harness({ homePath = true }: { homePath?: boolean } = {}): Harne
   const subprocess = new NodeSubprocess()
   const adapters: Harness['adapters'] = []
   const tools: Registration[] = []
+  let toolRegistry: AgentToolRegistry | undefined
   const agents = new Map<string, Agent>()
   const presets = new Map<Context, string>()
   const logs: Message[] = []
@@ -118,16 +120,37 @@ export function harness({ homePath = true }: { homePath?: boolean } = {}): Harne
     },
   })
   root.provide('tools', {
-    register: (definition: ToolDefinition, options?: ToolRegistrationOptions) => {
-      tools.push({ definition, options })
+    register: (definition: ToolDefinition) => {
+      tools.push({ definition })
       return () => undefined
     },
+    include: (registry: AgentToolRegistry) => {
+      toolRegistry = registry
+      return () => {
+        toolRegistry = undefined
+      }
+    },
+    getAll: (scope?: Parameters<AgentToolRegistry['getAll']>[0]) => toolRegistry?.getAll(scope) ?? [],
   })
-  root.provide('agents', { get: (id: string) => agents.get(id) })
+  root.provide('agents', { get: (id: string) => agents.get(id), list: () => [...agents.values()] })
   root.provide('subprocess', { spawn: subprocess.spawn.bind(subprocess) })
   root.provide('agentPresets', { composedPreset: (ctx: Context) => presets.get(ctx) })
   if (homePath) root.provide('dshHomePath', (...segments: string[]) => join(dshHome, ...segments))
-  return { root, subprocess, adapters, tools, agents, presets, logs, modelUpdates, dshHome, review }
+  return {
+    root,
+    subprocess,
+    adapters,
+    tools,
+    get toolRegistry() {
+      return toolRegistry
+    },
+    agents,
+    presets,
+    logs,
+    modelUpdates,
+    dshHome,
+    review,
+  }
 }
 
 export function addAgent(
@@ -176,9 +199,9 @@ export function onlyAdapter(h: Harness): LlmAdapter {
 }
 
 export function onlyTool(h: Harness): Registration {
-  const [entry] = h.tools
-  if (entry === undefined) throw new Error('no tool registered')
-  return entry
+  const [definition] = h.toolRegistry?.getAll() ?? []
+  if (definition === undefined) throw new Error('no tool registered')
+  return { definition }
 }
 
 /** This SDK types `purpose` as always undefined; newer hosts do send it. */

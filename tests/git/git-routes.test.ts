@@ -7,24 +7,20 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { gitHandler, registerGitRoutes } from '../../src/git/git-routes.ts'
-import type { GitConnection } from '../../src/git/git-routes.ts'
 import { GIT_ROUTE_PREFIX } from '../../src/constants.ts'
 import { collectingSpawn } from '../fixtures/collecting-subprocess.ts'
 
 let server: Server
 let base = ''
 let repo = ''
-let rejection: 401 | 403 | undefined
 const warn = vi.fn<(message: string) => void>()
-const connection: GitConnection = { requestRejection: () => rejection }
 
 beforeEach(async () => {
-  rejection = undefined
   warn.mockClear()
   repo = mkdtempSync(join(tmpdir(), 'ccgui-routes-'))
   execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: repo })
   server = createServer((req, res) => {
-    void gitHandler(collectingSpawn, connection, warn)(req, res)
+    void gitHandler(collectingSpawn, warn)(req, res)
   })
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
   base = `http://127.0.0.1:${String((server.address() as AddressInfo).port)}${GIT_ROUTE_PREFIX}`
@@ -46,13 +42,6 @@ describe('git routes', () => {
     expect(await response.json()).toMatchObject({ success: true, data: { repo: true, branch: 'main', staged: [] } })
   })
 
-  it('refuses a request the connection rejects before reading it', async () => {
-    rejection = 401
-    const response = await post('status', { cwd: repo })
-    expect(response.status).toBe(401)
-    expect(await response.json()).toEqual({ success: false, error: '未授权' })
-  })
-
   it('accepts only POST and known operations', async () => {
     const get = await fetch(`${base}/status`)
     expect(get.status).toBe(405)
@@ -72,13 +61,9 @@ describe('git routes', () => {
 
   it('hides unexpected failures behind a generic message and logs them', async () => {
     const failing = createServer((req, res) => {
-      void gitHandler(
-        () => {
-          throw new Error('spawn exploded')
-        },
-        connection,
-        warn,
-      )(req, res)
+      void gitHandler(() => {
+        throw new Error('spawn exploded')
+      }, warn)(req, res)
     })
     await new Promise<void>((resolve) => failing.listen(0, '127.0.0.1', resolve))
     const port = String((failing.address() as AddressInfo).port)
@@ -95,8 +80,8 @@ describe('git routes', () => {
   it('registers one prefix route', () => {
     const dispose = vi.fn()
     const register = vi.fn(() => dispose)
-    const handler = gitHandler(collectingSpawn, connection, warn)
+    const handler = gitHandler(collectingSpawn, warn)
     expect(registerGitRoutes({ register }, handler)).toBe(dispose)
-    expect(register).toHaveBeenCalledWith({ kind: 'prefix', path: GIT_ROUTE_PREFIX, handler })
+    expect(register).toHaveBeenCalledWith({ kind: 'prefix', path: GIT_ROUTE_PREFIX, auth: 'required', handler })
   })
 })

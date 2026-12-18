@@ -14,7 +14,7 @@ import {
 } from './fixtures/cli-session-helpers.ts'
 
 const go = [user('1', 'go')]
-const PTC = { timeoutMs: 600_000 }
+const PTC = { format: 'function-body' as const, timeoutMs: 600_000 }
 
 // The PTC executor only runs run_code, so the mirror call goes out inside a program, and
 // the harness runs the mirror tool under the nested id `<call id>:ptc:<n>`.

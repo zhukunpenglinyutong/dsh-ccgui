@@ -117,7 +117,7 @@ describe('CliBridge.Config', () => {
     )
     expect(h.root.get('cliBridge')).toBeUndefined()
     expect(h.adapters).toEqual([])
-    expect(h.tools).toEqual([])
+    expect(h.toolRegistry).toBeUndefined()
     await fiber.dispose()
   })
 })
@@ -131,15 +131,15 @@ describe('CliBridge wiring', () => {
       listModels: () => Promise.resolve([]),
       stream: vi.fn(),
     })
-    root.provide('agents', { get: () => undefined })
+    root.provide('agents', { get: () => undefined, list: () => [] })
     root.provide('subprocess', { spawn: vi.fn() })
     const fiber = root.plugin(CliBridge, BASE)
     expect(root.get('cliBridge')).toBeUndefined()
-    const register = vi.fn(() => () => undefined)
-    root.provide('tools', { register })
+    const include = vi.fn(() => () => undefined)
+    root.provide('tools', { register: vi.fn(), include, getAll: () => [] })
     await fiber
     expect(root.get('cliBridge')).toBeInstanceOf(CliBridge)
-    expect(register).toHaveBeenCalledTimes(1)
+    expect(include).toHaveBeenCalledTimes(1)
     await fiber.dispose()
   })
 
@@ -163,19 +163,42 @@ describe('CliBridge wiring', () => {
     expect(onlyTool(h).definition.name).toBe(CLI_TOOL_NAME)
   })
 
-  it('admits the mirror tool only for steps on a CLI route', async () => {
+  it('registers the mirror tool once, in the Agent-scoped registry', async () => {
     const h = harness()
     await start(h)
-    const { definition, options } = onlyTool(h)
-    expect(definition.name).toBe(CLI_TOOL_NAME)
-    const when = options?.when
-    if (when === undefined) throw new Error('the tool must be conditional')
+    expect(h.toolRegistry?.getAll().map((definition) => definition.name)).toEqual([CLI_TOOL_NAME])
+  })
+
+  it('keeps the mirror tool off a known harness route and admits it for a CLI', async () => {
+    const h = harness()
+    await start(h)
+    const { agent, select } = addAgent(h)
+    select({ provider: 'deepseek-account', model: 'deepseek-flash' })
+    await h.root.serial('agent/created', { agent, source: 'startup' })
+    expect(h.toolRegistry?.getAll(agent)).toEqual([])
+
+    emitSessionEvent(h, 'dsh-1', { type: 'model/selection', data: { provider: 'cli-fake', model: DEFAULT_MODEL_ID } })
+    expect(h.toolRegistry?.getAll(agent).map((definition) => definition.name)).toEqual([CLI_TOOL_NAME])
+  })
+
+  it('keeps the mirror tool while an Agent has no known route yet', async () => {
+    const h = harness()
+    await start(h)
     const { agent } = addAgent(h)
-    const step = (provider: string) =>
-      when({ agent, modelSelection: { provider, model: DEFAULT_MODEL_ID }, signal: new AbortController().signal })
-    expect(step('cli-fake')).toBe(true)
-    expect(step('cli-other')).toBe(false)
-    expect(step('deepseek')).toBe(false)
+    await h.root.serial('agent/created', { agent, source: 'startup' })
+    expect(h.toolRegistry?.getAll(agent).map((definition) => definition.name)).toEqual([CLI_TOOL_NAME])
+  })
+
+  it('hides the mirror tool on a cli- route that has no CLI configured', async () => {
+    const h = harness()
+    await start(h)
+    const { agent, select } = addAgent(h)
+    select({ provider: 'cli-other', model: DEFAULT_MODEL_ID })
+    await h.root.serial('agent/created', { agent, source: 'startup' })
+    expect(h.toolRegistry?.getAll(agent)).toEqual([])
+
+    emitSessionEvent(h, 'dsh-1', { type: 'model/selection', data: { provider: 'cli-other', model: DEFAULT_MODEL_ID } })
+    expect(h.toolRegistry?.getAll(agent)).toEqual([])
   })
 
   it('refuses the mirror tool for a session without a CLI', async () => {

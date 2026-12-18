@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { startHint } from '../../src/session/start-hint.ts'
+import { modelListHint, startHint } from '../../src/session/start-hint.ts'
 
 // Trimmed from a real report: npx cached @openai/codex without its platform binary.
 const MISSING_BINARY = [
@@ -46,5 +46,32 @@ describe('startHint', () => {
 
   it('does not blame the cache for an ordinary failure that merely runs from it', () => {
     expect(startHint('auth required at /Users/u/.npm/_npx/abc123/node_modules/a.js')).toBe('请确认它已安装并完成登录。')
+  })
+})
+
+describe('modelListHint', () => {
+  it('tells the user to sign in when the CLI refused the session', () => {
+    expect(modelListHint('AcpError: Authentication required')).toContain('需要先登录')
+    expect(modelListHint('Authentication required: Configure an API key or log in with an OAuth provider.')).toContain(
+      '需要先登录',
+    )
+  })
+
+  it('tells the user the command is missing rather than blaming the model list', () => {
+    expect(modelListHint('Error: spawn omp ENOENT')).toContain('PATH')
+    expect(modelListHint('zsh: command not found: opencode')).toContain('PATH')
+  })
+
+  it('keeps the npx cache hint for a cache that never finished installing', () => {
+    const message = [
+      'npm error code ENOENT',
+      'npm error path /Users/u/.npm/_npx/928bb229ebc08fcf/package.json',
+      'npm error enoent Could not read package.json: Error: ENOENT: no such file or directory',
+    ].join('\n')
+    expect(modelListHint(message)).toContain('_npx/928bb229ebc08fcf')
+  })
+
+  it('leaves an unclassified failure to the generic hint', () => {
+    expect(modelListHint('socket closed')).toBeUndefined()
   })
 })

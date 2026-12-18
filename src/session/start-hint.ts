@@ -28,11 +28,34 @@ const NPX_ROOT_MANIFEST =
  * @param message - the probe's exit reason, including npm's stderr tail.
  * @returns a recovery hint naming only the cache entry, safe to include in the model catalog.
  */
-export function npxManifestHint(message: string): string | undefined {
+function npxManifestHint(message: string): string | undefined {
   if (!/\bENOENT\b/.test(message)) return undefined
   const entry = NPX_ROOT_MANIFEST.exec(message)?.[1]
   if (entry === undefined) return undefined
   return `npx 缓存缺少 package.json。退出 DSH，在 npm config get cache 显示的目录中移走 _npx/${entry}，再打开 DSH 重新选择此 CLI。`
+}
+
+/**
+ * A CLI that answered the protocol but refused a session because nobody is signed in,
+ * and a command that never started because it is not installed. Both are actionable;
+ * neither is a corrupt model list, which is what the generic hint says.
+ */
+const AUTH_REQUIRED = /authentication required|not authenticated|unauthorized|\b401\b/i
+const MISSING_EXECUTABLE = /(?:spawn\s+[^\s]+\s+ENOENT|\bcommand not found\b|posix_spawn)/i
+
+/**
+ * The recovery hint for a model-list probe that failed.
+ * @param message - the probe's failure text, including the CLI's stderr tail.
+ * @returns the specific hint, or `undefined` when only the generic one fits.
+ */
+export function modelListHint(message: string): string | undefined {
+  const manifestHint = npxManifestHint(message)
+  if (manifestHint !== undefined) return manifestHint
+  if (AUTH_REQUIRED.test(message))
+    return 'CLI 需要先登录：在终端运行它完成登录或配置 API Key，然后在新会话中重新选择此 CLI。'
+  if (MISSING_EXECUTABLE.test(message))
+    return '找不到这个 CLI：请先安装并确认它在 PATH 中，然后在新会话中重新选择此 CLI。'
+  return undefined
 }
 
 /**

@@ -202,9 +202,3 @@ export function observeComposition(_document: Document): {
     dispose: () => undefined,
   }
 }
-
-/** Case-insensitive substring match; the host's ranking is richer, but order is not under test. */
-export function rankByName<T extends { readonly name: string }>(items: readonly T[], query: string): readonly T[] {
-  const needle = query.toLowerCase()
-  return needle === '' ? items : items.filter((item) => item.name.toLowerCase().includes(needle))
-}

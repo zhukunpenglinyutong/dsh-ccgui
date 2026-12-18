@@ -3,7 +3,7 @@
  * @module dsh-ccgui/session/effort-state
  */
 
-import { LlmError } from '@deepseek-ai/dsh-llm'
+import { cliError } from '../cli-errors.ts'
 import { abortable } from '../abortable.ts'
 import { readEffortList } from '../model-options.ts'
 import type { CliEffortList } from '../model-options.ts'
@@ -62,7 +62,7 @@ export class EffortState {
       return undefined
     } catch (error: unknown) {
       if (signal?.aborted === true) throw error
-      throw new LlmError(`${where.label} 无法切换到思考强度 ${effort}：${errorMessage(error)}`, 'CLI_EFFORT_FAILED', {
+      throw cliError(`${where.label} 无法切换到思考强度 ${effort}：${errorMessage(error)}`, 'CLI_EFFORT_FAILED', {
         cause: error,
       })
     }

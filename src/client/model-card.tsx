@@ -88,8 +88,8 @@ export interface ModelCardProps {
   readonly pending: DirectorySelection | null
   readonly query: string
   readonly anchorStyle: CSSProperties
-  readonly cardRef: RefObject<HTMLDivElement>
-  readonly searchRef: RefObject<HTMLInputElement>
+  readonly cardRef: RefObject<HTMLDivElement | null>
+  readonly searchRef: RefObject<HTMLInputElement | null>
   readonly onQuery: (query: string) => void
   readonly onHighlight: (index: number) => void
   readonly onChoose: (row: MenuRow) => void
@@ -100,7 +100,7 @@ interface ModelSearchProps {
   readonly active: number
   readonly query: string
   readonly busy: boolean
-  readonly searchRef: RefObject<HTMLInputElement>
+  readonly searchRef: RefObject<HTMLInputElement | null>
   readonly onQuery: (query: string) => void
 }
 

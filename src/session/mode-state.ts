@@ -5,7 +5,7 @@
  * @module dsh-ccgui/session/mode-state
  */
 
-import { LlmError } from '@deepseek-ai/dsh-llm'
+import { cliError } from '../cli-errors.ts'
 import { abortable } from '../abortable.ts'
 import { readModeList } from '../model-options.ts'
 import type { CliModeList } from '../model-options.ts'
@@ -76,9 +76,9 @@ export class ModeState {
    */
   choose(mode: string): void {
     const { list } = this
-    if (list === undefined) throw new LlmError('还没有读到这个 CLI 的模式列表，请稍后再试。', 'CLI_MODE_FAILED')
+    if (list === undefined) throw cliError('还没有读到这个 CLI 的模式列表，请稍后再试。', 'CLI_MODE_FAILED')
     if (!list.options.some((option) => option.value === mode)) {
-      throw new LlmError(`这个 CLI 没有报告模式 ${mode}。`, 'CLI_MODE_FAILED')
+      throw cliError(`这个 CLI 没有报告模式 ${mode}。`, 'CLI_MODE_FAILED')
     }
     this.wanted = mode
   }
@@ -101,7 +101,7 @@ export class ModeState {
     // A pick made before the CLI started was checked against the catalog, not this process.
     if (!list.options.some((option) => option.value === wanted)) {
       this.wanted = undefined
-      throw new LlmError(`${where.label} 无法切换到模式 ${wanted}：CLI 没有报告这个模式`, 'CLI_MODE_FAILED')
+      throw cliError(`${where.label} 无法切换到模式 ${wanted}：CLI 没有报告这个模式`, 'CLI_MODE_FAILED')
     }
     try {
       const options = await abortable(
@@ -116,7 +116,7 @@ export class ModeState {
     } catch (error: unknown) {
       if (signal?.aborted === true) throw error
       this.wanted = undefined
-      throw new LlmError(`${where.label} 无法切换到模式 ${wanted}：${errorMessage(error)}`, 'CLI_MODE_FAILED', {
+      throw cliError(`${where.label} 无法切换到模式 ${wanted}：${errorMessage(error)}`, 'CLI_MODE_FAILED', {
         cause: error,
       })
     }

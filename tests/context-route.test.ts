@@ -4,19 +4,29 @@ import { once } from 'node:events'
 import { describe, expect, it, vi } from 'vitest'
 import { CONTEXT_ROUTE_PATH } from '../src/constants.ts'
 import { registerContextRoute } from '../src/context-route.ts'
+import type { ModeWebServer } from '../src/mode-routes.ts'
 
 describe('CLI usage route', () => {
-  it('authenticates requests and returns only the selected session’s usage without caching', async () => {
+  it('registers with required auth and returns only the selected session’s usage without caching', async () => {
     const snapshot = { context: { used: 238, size: 128_000 } }
     const read = vi.fn((sessionId: string, provider: string) =>
       sessionId === 'session-1' && provider === 'cli-opencode' ? snapshot : undefined,
     )
     const server = createServer()
+    let registered: Parameters<ModeWebServer['register']>[0] | undefined
     const dispose = registerContextRoute(
       {
-        register: ({ handler }) => {
+        register: (route) => {
+          registered = route
           const handle = (req: IncomingMessage, res: ServerResponse): void => {
-            void handler(req, res)
+            // The host admits the request before the handler runs: `required` refuses
+            // anyone who is not the signed-in browser. This stand-in does the same.
+            if (req.headers['x-test-auth'] !== 'ok') {
+              res.writeHead(401)
+              res.end()
+              return
+            }
+            void route.handler(req, res)
           }
           server.on('request', handle)
           return () => {
@@ -24,9 +34,9 @@ describe('CLI usage route', () => {
           }
         },
       },
-      { requestRejection: (req) => (req.headers['x-test-auth'] === 'ok' ? undefined : 401) },
       read,
     )
+    expect(registered).toMatchObject({ kind: 'prefix', path: CONTEXT_ROUTE_PATH, auth: 'required' })
     server.listen(0, '127.0.0.1')
     await once(server, 'listening')
     try {

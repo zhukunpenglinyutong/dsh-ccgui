@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
-import { LlmError, ReasoningEffortId } from '@deepseek-ai/dsh-llm'
+import { ReasoningEffortId } from '@deepseek-ai/dsh-llm'
 import type { GenerateOptions, StreamChunk } from '@deepseek-ai/dsh-llm'
+import { cliError } from '../src/cli-errors.ts'
 import { CliBridgeAdapter, DEFAULT_MODEL_ID } from '../src/adapter.ts'
 import type { AdapterDeps } from '../src/adapter.ts'
 import type { CliSession } from '../src/cli-session.ts'
@@ -110,9 +111,11 @@ describe('CliBridgeAdapter.stream', () => {
   })
 
   it('tells the session to wrap its tool calls in a PTC session', async () => {
-    const { adapter, stream } = setup(() => ({ timeoutMs: 600_000 }))
+    const { adapter, stream } = setup(() => ({ format: 'function-body', timeoutMs: 600_000 }))
     await collect(adapter.stream(request()))
-    expect(stream).toHaveBeenCalledWith(expect.objectContaining({ ptc: { timeoutMs: 600_000 } }))
+    expect(stream).toHaveBeenCalledWith(
+      expect.objectContaining({ ptc: { format: 'function-body', timeoutMs: 600_000 } }),
+    )
   })
 
   it('uses the current request tool declarations to resolve the wrapper', async () => {
@@ -125,7 +128,7 @@ describe('CliBridgeAdapter.stream', () => {
   // Checked before the session is resolved, so a CLI that cannot run here is never started.
   it('refuses before starting the CLI when the PTC runtime cannot host it', async () => {
     const { adapter, resolveSession } = setup(() => {
-      throw new LlmError('no', 'CLI_WRONG_PRESET')
+      throw cliError('no', 'CLI_WRONG_PRESET')
     })
     await expect(collect(adapter.stream(request()))).rejects.toMatchObject({ code: 'CLI_WRONG_PRESET' })
     expect(resolveSession).not.toHaveBeenCalled()

@@ -1,9 +1,10 @@
 import { Readable } from 'node:stream'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { describe, expect, it, vi } from 'vitest'
-import { LlmError } from '@deepseek-ai/dsh-llm'
-import { modeHandler } from '../src/mode-routes.ts'
+import { modeHandler, registerModeRoute } from '../src/mode-routes.ts'
 import type { ModeRoutes } from '../src/mode-routes.ts'
+import { cliError } from '../src/cli-errors.ts'
+import { MODE_ROUTE_PREFIX } from '../src/constants.ts'
 import type { CliModeList } from '../src/model-options.ts'
 
 const MODES: CliModeList = {
@@ -43,7 +44,6 @@ function responseOf(): { res: ServerResponse; captured: Captured } {
 
 interface Options {
   routes?: Partial<ModeRoutes>
-  rejection?: 401 | 403
   warn?: (message: string) => void
 }
 
@@ -53,8 +53,7 @@ async function post(body: unknown, options: Options = {}): Promise<Captured & { 
     switchMode: vi.fn(() => Promise.resolve(MODES)),
     ...options.routes,
   }
-  const connection = { requestRejection: () => options.rejection }
-  const handler = modeHandler(routes, connection, options.warn ?? (() => undefined))
+  const handler = modeHandler(routes, options.warn ?? (() => undefined))
   const { res, captured } = responseOf()
   await handler(requestOf(body), res)
   return { ...captured, routes }
@@ -63,16 +62,9 @@ async function post(body: unknown, options: Options = {}): Promise<Captured & { 
 const json = (captured: Captured): Record<string, unknown> => JSON.parse(captured.body) as Record<string, unknown>
 
 describe('mode route', () => {
-  it('refuses a request the connection rejects', async () => {
-    const result = await post({ sessionId: 'dsh-1', provider: 'cli-x' }, { rejection: 403 })
-    expect(result.status).toBe(403)
-    expect(json(result)).toEqual({ success: false, error: '未授权' })
-    expect(result.routes.modeState).not.toHaveBeenCalled()
-  })
-
   it('takes POST only', async () => {
     const routes: ModeRoutes = { modeState: vi.fn(), switchMode: vi.fn() }
-    const handler = modeHandler(routes, { requestRejection: () => undefined }, () => undefined)
+    const handler = modeHandler(routes, () => undefined)
     const { res, captured } = responseOf()
     await handler(requestOf('{}', { method: 'GET' }), res)
     expect(captured.status).toBe(405)
@@ -134,7 +126,7 @@ describe('mode route', () => {
 
   it('passes a refusal the user can act on', async () => {
     const warn = vi.fn()
-    const refusal = new LlmError('这个 CLI 没有报告模式 plan。', 'CLI_MODE_FAILED')
+    const refusal = cliError('这个 CLI 没有报告模式 plan。', 'CLI_MODE_FAILED')
     const result = await post(
       { sessionId: 'dsh-1', provider: 'cli-x', mode: 'plan' },
       { routes: { switchMode: () => Promise.reject(refusal) }, warn },
@@ -153,5 +145,15 @@ describe('mode route', () => {
     expect(result.status).toBe(500)
     expect(json(result)).toEqual({ success: false, error: '切换模式失败，请查看日志' })
     expect(warn).toHaveBeenCalledWith('ccgui: mode request failed: socket closed')
+  })
+
+  it('registers one authenticated prefix route', () => {
+    const dispose = vi.fn()
+    const register = vi.fn(() => dispose)
+    const routes: ModeRoutes = { modeState: vi.fn(), switchMode: vi.fn() }
+    expect(registerModeRoute({ register }, routes, () => undefined)).toBe(dispose)
+    expect(register).toHaveBeenCalledWith(
+      expect.objectContaining({ kind: 'prefix', path: MODE_ROUTE_PREFIX, auth: 'required' }),
+    )
   })
 })
